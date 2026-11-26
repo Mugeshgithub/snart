@@ -11,9 +11,15 @@ struct HandsFreeDetector {
         /// Seconds of voice before a sentence starts (gaps under `bridge` don't reset it).
         var onset = 0.1
         var bridge = 0.15
-        /// Quiet that ends a sentence: 0.7 s keeps a conversation moving and still lets you breathe mid-sentence.
-        var hangover = 0.7
-        /// A sentence is cut here (Ming takes a sentence or two; the next one starts at once).
+        /// Quiet that ends your turn. 0.7 s cut a 20 s answer at every breath, and the other side,
+        /// hearing only the translation, took the silence after the first piece as the end of the turn
+        /// and spoke over it (a real interview, 2026-11): 1.6 s by default (Voice › Pause before sending).
+        var hangover = 1.6
+        /// Talking this long, a piece goes at the next pause between phrases (`midPause`) rather than
+        /// mid-flow, and the next one starts there.
+        var soft = 12.0
+        var midPause = 0.35
+        /// Never longer than this: cut while still talking (the next piece starts at once).
         var longest = 20.0
         /// The voice must be this many times the room's floor, and at least `lowest`.
         var margin: Float = 4
@@ -74,7 +80,13 @@ struct HandsFreeDetector {
             reset()
             return .ended(cut: false)
         }
-        // Still talking: this sentence goes now and the next one starts here.
+        // A long answer: this piece goes at the first pause between phrases after `soft` seconds.
+        if length >= tuning.soft, quiet >= tuning.midPause {
+            length = 0
+            quiet = 0
+            return .ended(cut: true)
+        }
+        // Still talking without a pause: this piece goes now and the next one starts here.
         if length >= tuning.longest {
             length = 0
             return .ended(cut: true)

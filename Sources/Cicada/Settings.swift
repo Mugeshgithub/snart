@@ -39,6 +39,14 @@ final class AppSettings: ObservableObject {
     }
     /// 不用按键: interpret whenever I speak, no key held (`HandsFreeDetector`). Mac only: the ports
     /// have no echo cancellation to hear me over the meeting.
+    /// Hands-free: the quiet that ends your turn (`HandsFreeDetector.Tuning.hangover`): 0.8, 1.6 or 2.5 s.
+    @Published var handsFreePause: Double {
+        didSet { save() }
+    }
+    /// Hands-free: a short filler in your voice when a long answer leaves them waiting (`LineKeeper`).
+    @Published var keepLineAlive: Bool {
+        didSet { save() }
+    }
     /// Live mode (beta): phrase by phrase while people talk, languages told apart by themselves
     /// (`LiveInterpreter.swift`). Off: everything as before.
     @Published var liveMode: Bool {
@@ -308,6 +316,8 @@ final class AppSettings: ObservableObject {
             ?? speakLocale(forLanguage: Cicada.myLanguage(systemLanguages: Locale.preferredLanguages))
         speakHandsFree = defaults.bool(forKey: "speakHandsFree")
         liveMode = defaults.bool(forKey: "liveMode")
+        handsFreePause = [0.8, 1.6, 2.5].contains(defaults.double(forKey: "handsFreePause")) ? defaults.double(forKey: "handsFreePause") : 1.6
+        keepLineAlive = defaults.object(forKey: "keepLineAlive") as? Bool ?? true
         speechStyle = defaults.string(forKey: "speechStyle") ?? SpeechStyle.clean.rawValue
         speakTo = defaults.string(forKey: "speakTo") ?? "room"
         speakOutput = defaults.string(forKey: "speakOutput") ?? ""
@@ -375,6 +385,8 @@ final class AppSettings: ObservableObject {
         defaults.set(speakFrom, forKey: "speakFrom")
         defaults.set(speakHandsFree, forKey: "speakHandsFree")
         defaults.set(liveMode, forKey: "liveMode")
+        defaults.set(handsFreePause, forKey: "handsFreePause")
+        defaults.set(keepLineAlive, forKey: "keepLineAlive")
         defaults.set(speechStyle, forKey: "speechStyle")
         defaults.set(speakTo, forKey: "speakTo")
         defaults.set(speakOutput, forKey: "speakOutput")
