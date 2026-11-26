@@ -1650,6 +1650,8 @@ static class DebugServer
                 else if (arg.StartsWith("settings")) { app.ShowSettings(); if (arg.Length > 9) app.SettingsPage(arg[9..]); }
                 else if (arg == "flyout") app.ShowFlyout();
                 else if (arg == "menu") app.ShowMenu();
+                // `own voice [<wav>]`: Create your voice, a WAV standing in for the microphone.
+                else if (arg.StartsWith("own voice")) { var wav = arg[9..].Trim(); app.Dispatcher().BeginInvoke(() => OwnVoiceWindow.Open(app, wav.Length > 0 ? File.ReadAllBytes(wav) : null)); }
                 else if (arg.StartsWith("onboarding"))
                 {
                     // `onboarding 4 keys`: the keys step with the own-keys form instead of signing in.

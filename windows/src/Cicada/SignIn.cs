@@ -32,7 +32,7 @@ sealed partial class Controller
 
     void WireAccount()
     {
-        Account.Changed += () => { Changed(); Dispatch.BeginInvoke(() => AccountChanged?.Invoke()); };
+        Account.Changed += () => { Changed(); Dispatch.BeginInvoke(() => { SettleVoice(); AccountChanged?.Invoke(); }); };
         Account.SignedOutByServer += () => Dispatch.BeginInvoke(() =>
         {
             beats.Stop();
@@ -91,6 +91,45 @@ sealed partial class Controller
     public string? MinutesPill => Account.SignedIn && Account.Info is { } info
         ? Account.OutOfMinutes ? "Out of minutes" : info.SecondsLeft < SnartAccount.LowSeconds ? SnartAccount.Left(info.SecondsLeft) + " left" : null
         : null;
+
+    // MARK: Your own voice
+
+    /// The account's own voice stays chosen while Pro has it; otherwise a stock voice speaks.
+    void SettleVoice()
+    {
+        var changed = false;
+        if (SnartAccount.SettledVoice(Settings.ElevenVoice, Settings.AccountCloneVoice, Account.Info) is { } v)
+        {
+            Log.Debug("account: own voice no longer on the plan, back to a stock voice");
+            Settings.ElevenVoice = v;
+            changed = true;
+        }
+        if (Account.Info?.CloneVoiceId is { Length: > 0 } c && c != Settings.AccountCloneVoice) { Settings.AccountCloneVoice = c; changed = true; }
+        if (changed) { Settings.Save(); Changed(); }
+    }
+
+    /// Uploads the recording (consent ticked) and, once the voice is made, chooses it.
+    public async Task<(SnartAccount.Result Result, string? VoiceId)> CreateOwnVoice(OwnVoiceRecording recording, bool consent)
+    {
+        var r = await recording.Upload(Account, consent);
+        if (r.Result == SnartAccount.Result.Created && r.VoiceId is { } id)
+        {
+            Settings.AccountCloneVoice = id;
+            Settings.ElevenVoice = id;
+            Settings.Save();
+            Changed();
+            AccountChanged?.Invoke();
+        }
+        return r;
+    }
+
+    /// Deletes it at ElevenLabs and on the account; SettleVoice then picks a stock voice.
+    public async Task<bool> DeleteOwnVoice()
+    {
+        var ok = await Account.DeleteClone();
+        if (!ok) Toast("Your voice wasn't deleted", "Try again in a moment.");
+        return ok;
+    }
 
     /// Out of minutes at the start: read them again (an hour may have been bought), then start or say so.
     async Task StartAfterRefresh(IAudioSource source)

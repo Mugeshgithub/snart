@@ -394,18 +394,50 @@ sealed partial class SettingsWindow : Window
         return Card(null, "Your voice · ElevenLabs", help, Ui.Stack(8, [.. rows]));
     }
 
-    /// Signed in: the six voices, and the user's own clone on Pro once the server has it.
+    /// Signed in: the six voices, and the user's own voice on Pro once the server has made it. Pro
+    /// can create it (or record again, or delete it); Free gets one line to upgrade, and a saved
+    /// voice from Pro days can still be deleted (the right to erase outlives the plan).
     FrameworkElement AccountVoiceCard()
     {
         var info = app.Account.Info;
+        var pro = info?.Pro == true;
         var clone = info is { Pro: true, CloneVoiceId: { Length: > 0 } };
         var saved = app.Settings.ElevenVoice.Trim();
         var picked = ElevenLabsClient.IsStock(saved) ? saved : clone && saved == info!.CloneVoiceId ? CloneChoice : ElevenLabsClient.Stock[0].Id;
         var picker = VoicePicker(picked, p => { app.SaveElevenLabs("", p == CloneChoice ? info!.CloneVoiceId! : p); Render(); }, 200, clone);
         var name = picked == CloneChoice ? null : ElevenLabsClient.StockName(picked);
-        var help = name is null ? "They hear you in your own voice"
-            : info?.Pro == true ? $"They hear you as {name}" : $"They hear you as {name}. Your own clone comes with Pro";
-        return Card(null, "Your voice", help, picker);
+        string help;
+        FrameworkElement actions;
+        if (!pro)
+        {
+            help = $"They hear you as {name}. Your own clone comes with Pro, €12 a month.";
+            actions = Ui.LinkText("Upgrade", () => _ = app.Buy("pro"), 12);
+        }
+        else if (clone)
+        {
+            help = name is null ? "Your own voice is ready." : $"They hear you as {name}";
+            var delete = Ui.LinkText("Delete my voice", DeleteOwnVoice, 12);
+            delete.Foreground = Palette.Secondary;
+            actions = Ui.Row(14, Ui.LinkText("Record again", () => OwnVoiceWindow.Open(app), 12), delete);
+        }
+        else
+        {
+            help = "Record a minute and they hear your own voice.";
+            actions = Ui.LinkText("Create your voice", () => OwnVoiceWindow.Open(app), 12);
+        }
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        var card = Card(null, "Your voice", help, Ui.Stack(6, picker, actions));
+        if (pro || info?.HasClone != true) return card;
+        var erase = Ui.LinkText("Delete my voice", DeleteOwnVoice, 12);
+        erase.Foreground = Palette.Secondary;
+        return Ui.Stack(0, card, Card(null, "Your saved voice is kept but not used on Free.", null, erase));
+    }
+
+    /// The Mac's DeleteVoiceView: erased at Snart and ElevenLabs, a stock voice after.
+    void DeleteOwnVoice()
+    {
+        if (!Dialogs.Confirm(this, "Delete your voice?", "This deletes your voice from Snart and ElevenLabs. You can record a new one any time.", "Delete", danger: true)) return;
+        _ = app.DeleteOwnVoice();
     }
 
     // MARK: Account
