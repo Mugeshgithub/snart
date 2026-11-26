@@ -81,6 +81,15 @@ struct SnartAPI {
     enum Failure: Error, Equatable {
         case signedOut, outOfMinutes(plan: String?), badEmail, disposableEmail, tooMany, badCode, badDevice, voiceNeedsPro
         case needsPro, needsConsent, badRequest, cloneFailed
+        /// Paid calls outside an open meeting; another meeting of the account still open; a bad id.
+        case noMeeting, meetingOpen, badMeeting
+        /// Over the per-minute cap: wait a second or two and try once more.
+        case slowDown
+        /// ElevenLabs or OpenRouter refused: the service is busy, the account is fine.
+        case upstream
+        case tooLarge, busy, badAudio, alreadyPro
+        /// Another service the server uses failed (mail, checkout, delete…): say so, let the user retry.
+        case serviceFailed(String)
         case http(Int), network, parse
     }
 
@@ -92,8 +101,14 @@ struct SnartAPI {
     enum Checkout: String { case pro, hour }
 
     /// Every call: the token (when there is one) and which Mac this is.
-    func request(_ method: String, _ path: String, json: [String: Any]? = nil, timeout: TimeInterval = 15) -> URLRequest {
-        var req = URLRequest(url: base.appendingPathComponent(path))
+    func request(_ method: String, _ path: String, json: [String: Any]? = nil, query: [URLQueryItem] = [],
+                 timeout: TimeInterval = 15) -> URLRequest {
+        var url = base.appendingPathComponent(path)
+        if !query.isEmpty, var c = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            c.queryItems = query
+            url = c.url ?? url
+        }
+        var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = timeout
         if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -108,8 +123,14 @@ struct SnartAPI {
     func startRequest(email: String) -> URLRequest { request("POST", "auth/start", json: ["email": email]) }
     func verifyRequest(email: String, code: String) -> URLRequest { request("POST", "auth/verify", json: ["email": email, "code": code]) }
     func meRequest() -> URLRequest { request("GET", "me") }
-    func signOutRequest() -> URLRequest { request("DELETE", "me") }
+    /// `everywhere`: every device of the account, not only this Mac.
+    func signOutRequest(everywhere: Bool = false) -> URLRequest {
+        request("DELETE", "me", query: everywhere ? [URLQueryItem(name: "all", value: "1")] : [])
+    }
     func beatRequest(meeting: UUID) -> URLRequest { request("POST", "meeting/beat", json: ["meeting": meeting.uuidString.lowercased()]) }
+    func endRequest(meeting: UUID) -> URLRequest { request("POST", "meeting/end", json: ["meeting": meeting.uuidString.lowercased()]) }
+    /// Everything: the account, its voice and its subscription.
+    func deleteAccountRequest() -> URLRequest { request("DELETE", "account", timeout: 60) }
     func checkoutRequest(_ item: Checkout) -> URLRequest { request("POST", "billing/checkout", json: ["item": item.rawValue]) }
 
     /// What Scribe hears: a 16 kHz mono WAV of at most 30 s, and its language (ISO 639-1).
@@ -127,13 +148,20 @@ struct SnartAPI {
         var req = request("POST", "clone", timeout: 120)
         req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         var body = Data()
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\nyes\r\n".utf8))
+        for (name, value) in [("consent", "yes"), ("consentVersion", Self.consentVersion)] {
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8))
+        }
         body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(type)\r\n\r\n".utf8))
         body.append(audio)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
         req.httpBody = body
         return req
     }
+
+    /// The consent wording the user ticked (`CloneVoiceView`); bump it when that text changes.
+    static let consentVersion = "2026-11-27"
+    /// The server takes at most 4 MB.
+    static let maxCloneBytes = 4 * 1024 * 1024
 
     /// Erases the clone at ElevenLabs and on the account.
     func deleteCloneRequest() -> URLRequest { request("DELETE", "clone") }
@@ -155,7 +183,17 @@ struct SnartAPI {
         case (403, "needs_pro"): return .needsPro
         case (400, "needs_consent"): return .needsConsent
         case (400, "bad_request"): return .badRequest
+        case (400, "bad_audio"): return .badAudio
+        case (400, "bad_meeting"): return .badMeeting
+        case (400, "already_pro"): return .alreadyPro
+        case (409, "no_meeting"): return .noMeeting
+        case (409, "meeting_open"): return .meetingOpen
+        case (409, "busy"): return .busy
+        case (413, _): return .tooLarge
         case (502, "clone_failed"): return .cloneFailed
+        case (502, "upstream"): return .upstream
+        case (502, let code?): return .serviceFailed(code)
+        case (429, "slow_down"): return .slowDown
         case (429, _): return .tooMany
         case (400, "bad_email"): return .badEmail
         case (400, "disposable_email"): return .disposableEmail
@@ -191,7 +229,16 @@ struct SnartAPI {
         return me
     }
 
-    func signOut() async { _ = try? await send(signOutRequest()) }
+    func signOut(everywhere: Bool = false) async throws { _ = try await send(signOutRequest(everywhere: everywhere)) }
+
+    func deleteAccount() async throws { _ = try await send(deleteAccountRequest()) }
+
+    /// Seconds left once the meeting is closed (the unused part of its last 90 s comes back).
+    func end(meeting: UUID) async throws -> Int? {
+        let data = try await send(endRequest(meeting: meeting))
+        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (root?["secondsLeft"] as? NSNumber)?.intValue
+    }
 
     /// The new clone's voice id.
     func clone(audio: Data, filename: String, type: String) async throws -> String {
@@ -219,39 +266,76 @@ struct SnartAPI {
     }
 }
 
-/// When a meeting checks in: right as interpreting starts, then every 30 s while it goes on
-/// (listening, or a sentence of yours being heard, translated or spoken). A pause longer than
-/// `grace` (or the end of listening, `end()`) ends the meeting; the next one gets a new id.
+/// When a meeting checks in. Paid calls (hear, translate, speak) only work inside an open meeting,
+/// one that checked in within the last 90 s: so right as interpreting starts, then every 30 s
+/// while it goes on (listening, or a sentence of yours being heard, translated or spoken), and
+/// before any paid call when the last check-in is older than `openFor`. A pause longer than the
+/// grace ends the meeting; the next gets a new id (a new id costs a fresh 90 s, so it is kept
+/// for the whole meeting).
 struct MeetingMeter {
+    enum Action: Equatable { case beat(UUID), end(UUID) }
+
     static let interval: TimeInterval = 30
+    /// Idle this long and the meeting ends.
     static let grace: TimeInterval = 120
+    /// After listening stops: time for the final notes' calls, then the meeting ends and the
+    /// unused part of its last 90 s comes back.
+    static let windDown: TimeInterval = 15
+    /// The server keeps a meeting open 90 s after a check-in; this side trusts a little less.
+    static let openFor: TimeInterval = 60
 
     private(set) var meeting: UUID?
+    /// The last check-in sent, and the last one the server took.
     private(set) var lastBeat: Date?
+    private(set) var confirmed: Date?
     private(set) var lastActive: Date?
 
-    /// The meeting to check in for now, if one is due.
-    mutating func tick(active: Bool, now: Date, newID: () -> UUID = { UUID() }) -> UUID? {
+    /// What to do now: check in, end the meeting, or nothing.
+    mutating func tick(active: Bool, now: Date, grace: TimeInterval = Self.grace, newID: () -> UUID = { UUID() }) -> Action? {
         if active {
             lastActive = now
             guard let meeting else {
                 let id = newID()
                 meeting = id
                 lastBeat = now
-                return id
+                return .beat(id)
             }
             if let lastBeat, now.timeIntervalSince(lastBeat) < Self.interval { return nil }
             lastBeat = now
-            return meeting
+            return .beat(meeting)
         }
-        if meeting != nil, let lastActive, now.timeIntervalSince(lastActive) >= Self.grace { end() }
+        if let meeting, let lastActive, now.timeIntervalSince(lastActive) >= grace {
+            end()
+            return .end(meeting)
+        }
         return nil
     }
 
-    mutating func end() {
+    /// A paid call is about to go: the meeting to check in for first, nil when it is open.
+    mutating func beforePaidCall(now: Date, newID: () -> UUID = { UUID() }) -> UUID? {
+        lastActive = now
+        if meeting != nil, let confirmed, now.timeIntervalSince(confirmed) < Self.openFor { return nil }
+        let id = meeting ?? newID()
+        meeting = id
+        lastBeat = now
+        return id
+    }
+
+    mutating func took(_ id: UUID, at now: Date) {
+        if id == meeting { confirmed = now }
+    }
+
+    /// The server says no meeting is open: the next paid call checks in first.
+    mutating func lost() { confirmed = nil }
+
+    @discardableResult
+    mutating func end() -> UUID? {
+        let id = meeting
         meeting = nil
         lastBeat = nil
+        confirmed = nil
         lastActive = nil
+        return id
     }
 }
 
@@ -279,13 +363,13 @@ final class SnartAccount: ObservableObject {
 
     @Published private(set) var email: String?
     @Published private(set) var plan: SnartMe.Plan = .free
-    @Published private(set) var secondsLeft: Int?
+    @Published internal(set) var secondsLeft: Int?
     @Published private(set) var voices: [String: String] = [:]
     @Published private(set) var cloneVoiceId: String?
     /// A clone is saved, whatever the plan.
     @Published private(set) var hasClone = false
     /// The server said 402 on the last call: nothing more until the account has time again.
-    @Published private(set) var outOfMinutes = false
+    @Published internal(set) var outOfMinutes = false
     /// Bumped on sign-in and sign-out so views that read the token file look again.
     @Published private(set) var version = 0
     @Published var pickedVoice: String = UserDefaults.standard.string(forKey: "snartVoice") ?? "" {
@@ -301,6 +385,18 @@ final class SnartAccount: ObservableObject {
     var onOutOfMinutes: (() -> Void)?
     /// A 401 from any call: the session ended on the server.
     var onSignedOut: (() -> Void)?
+    /// A 502 upstream: ElevenLabs or OpenRouter is busy; the account is fine.
+    var onBusy: (() -> Void)?
+    /// Check-ins keep finding another meeting of this account open (often the other computer).
+    var onMeetingElsewhere: (() -> Void)?
+
+    /// This Mac's meeting (`SnartMeetings.swift`); its id is kept on disk so a restart can end it.
+    var meter = MeetingMeter()
+    var beating: Task<Bool, Never>?
+    /// The meeting a previous run left open: ended at launch, or on `meeting_open`.
+    var staleMeeting: UUID? = UserDefaults.standard.string(forKey: "snartMeeting").flatMap(UUID.init(uuidString:))
+    /// Listening stopped: the meeting ends soon after the last call (`MeetingMeter.windDown`).
+    var windingDown = false
 
     /// Tests swap in a session with a stub protocol.
     var session: URLSession = .shared
@@ -357,15 +453,47 @@ final class SnartAccount: ObservableObject {
         } catch {}
     }
 
-    func signOut() {
+    /// Signs out this Mac, or (`everywhere`) every device of the account. The meeting is ended
+    /// first, while the token still works; this Mac signs out even when the server can't be reached.
+    func signOut(everywhere: Bool = false) {
         let api = api
-        Task { await api.signOut() }
+        let meeting = meter.end()
+        persistMeeting()
+        Task {
+            if let meeting { _ = try? await api.end(meeting: meeting) }
+            try? await api.signOut(everywhere: everywhere)
+        }
         endSession()
     }
 
+    /// Deletes the account, its voice and its subscription, then signs out here. nil when done.
+    func deleteAccount() async -> SnartAPI.Failure? {
+        let api = api
+        if let meeting = meter.end() {
+            persistMeeting()
+            _ = try? await api.end(meeting: meeting)
+        }
+        do {
+            try await api.deleteAccount()
+            debugLog("snart: account deleted")
+            UserDefaults.standard.removeObject(forKey: "snartVoice")
+            pickedVoice = ""
+            endSession()
+            return nil
+        } catch let failure as SnartAPI.Failure {
+            observe(failure)
+            return failure
+        } catch {
+            return .network
+        }
+    }
+
     /// Forgets the session on this Mac: the token file goes, the user's own keys take over again.
-    private func endSession() {
+    func endSession() {
         let wasIn = signedIn
+        meter.end()
+        persistMeeting()
+        windingDown = false
         AIKey.remove(Self.tokenFile)
         simulated = false
         email = nil
@@ -405,7 +533,8 @@ final class SnartAccount: ObservableObject {
     /// Uploads the recording (Pro), then reads the account again and speaks with the new clone.
     /// nil when the voice is ready.
     func createClone(audio: Data, filename: String = "voice.m4a", type: String = "audio/mp4") async -> SnartAPI.Failure? {
-        guard audio.count <= Self.maxCloneBytes else { return .badRequest }
+        // Refused here, before minutes of upload the server would refuse anyway.
+        guard audio.count <= SnartAPI.maxCloneBytes else { return .tooLarge }
         do {
             let id = try await api.clone(audio: audio, filename: filename, type: type)
             debugLog("snart: voice clone made")
@@ -442,22 +571,6 @@ final class SnartAccount: ObservableObject {
         }
     }
 
-    /// The server takes at most 10 MB.
-    static let maxCloneBytes = 10 * 1024 * 1024
-
-    // MARK: Meetings
-
-    /// One check-in. A 402 stops the meeting (`onOutOfMinutes`).
-    func beat(_ meeting: UUID) async {
-        guard Self.routes, !simulated else { return }
-        do {
-            secondsLeft = try await api.beat(meeting: meeting)
-            if outOfMinutes, (secondsLeft ?? 0) > 0 { outOfMinutes = false }
-        } catch let failure as SnartAPI.Failure {
-            observe(failure)
-        } catch {}
-    }
-
     /// What any call through the server came back with.
     func observe(_ failure: SnartAPI.Failure) {
         switch failure {
@@ -473,6 +586,8 @@ final class SnartAccount: ObservableObject {
             outOfMinutes = true
             debugLog("snart: out of minutes")
             onOutOfMinutes?()
+        case .upstream:
+            onBusy?()
         default: break
         }
     }
