@@ -38,7 +38,7 @@ sealed partial class Controller
             beats.Stop();
             Ling.KeyChanged();
             if (Ling.HasKey) _ = Ling.Check();
-            Toast("Signed out of Snart", "Sign in again in Settings, or use your own keys.", ShowAISettings);
+            Toast("Signed out of Snart.", "Sign in again in Settings, or use your own keys.", ShowAISettings);
         });
         Account.UsedUp += () => Dispatch.BeginInvoke(MinutesUsedUp);
         // Back from the browser (an hour bought, Pro started): read the minutes again.
@@ -118,7 +118,7 @@ sealed partial class Controller
         endingForMinutes = true;
         beats.Stop();
         Log.Debug("account: minutes used up, ending the meeting after the current sentence");
-        Toast("Your minutes are used up", Account.Info?.Pro == true ? "Buy an hour to keep going." : "Upgrade to Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
+        Toast(Account.Info?.Pro == true ? "Your hours are used up." : "Your free minutes are used up.", Account.Info?.Pro == true ? "Buy an hour to keep going." : "Upgrade to Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
         _ = EndWhenQuiet();
     }
 

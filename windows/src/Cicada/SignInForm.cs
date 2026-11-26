@@ -54,7 +54,7 @@ sealed class SignInForm
         if (r == SnartAccount.Result.Sent)
         {
             CodeSent = true;
-            Note = $"We sent a 6-digit code to {email}.";
+            Note = $"We sent a code to {email}.";
             render();
             _ = Code.Dispatcher.BeginInvoke(() => Code.Focus());
             return;
@@ -76,7 +76,7 @@ sealed class SignInForm
         render();
     }
 
-    /// "Use another email".
+    /// "Change email".
     public void Back()
     {
         Settle();

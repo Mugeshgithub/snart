@@ -163,7 +163,7 @@ sealed class SnartSetup : Window
         var stack = Stack(14, Heading("Sign in", "No keys needed. Free: 30 minutes a month with six voices. Pro adds 4 hours and your own clone."), CardOf(body));
         if (f.Note is not null) stack.Children.Add(Ui.Text(f.Note, 12, Palette.Secondary));
         var links = new StackPanel { Orientation = Orientation.Horizontal };
-        if (f.CodeSent) links.Children.Add(SmallLink("Use another email", f.Back, new Thickness(0, 0, 16, 0)));
+        if (f.CodeSent) links.Children.Add(SmallLink("Change email", f.Back, new Thickness(0, 0, 16, 0)));
         links.Children.Add(SmallLink("Use my own keys", () => { ownKeys = true; Render(); }, default));
         stack.Children.Add(links);
         return stack;
@@ -209,7 +209,7 @@ sealed class SnartSetup : Window
         ai.Margin = voice.Margin = new Thickness(14);
         var stack = Stack(14, Heading("Your keys", "Stored only on this PC. You can add them later in Settings."), CardOf(ai, Line(), voice));
         if (note is not null) stack.Children.Add(Ui.Text(note, 12, Palette.Secondary));
-        stack.Children.Add(SmallLink("Sign in instead (free 30 min a month)", () => { ownKeys = false; note = null; Render(); }, default));
+        stack.Children.Add(SmallLink("Sign in instead", () => { ownKeys = false; note = null; Render(); }, default));
         return stack;
     }
 

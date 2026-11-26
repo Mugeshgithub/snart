@@ -239,9 +239,9 @@ public sealed class SnartAccount
         Result.DisposableEmail => "Please use an email you keep.",
         Result.TooMany => "Too many tries. Wait a few minutes.",
         Result.BadCode => "That code didn't work. Check it, or send a new one.",
-        Result.BadDevice => "This PC can't sign in. Try again later.",
-        Result.Offline => "Can't reach Snart. Check your connection.",
-        _ => "Something went wrong. Try again.",
+        Result.BadDevice => "This PC can't be signed in. Try again later.",
+        Result.Offline => "Can't reach Snart right now. Try again in a moment.",
+        _ => "That didn't work. Try again.",
     };
 
     // MARK: Plumbing

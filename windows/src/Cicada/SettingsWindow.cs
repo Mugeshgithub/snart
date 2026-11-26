@@ -425,7 +425,7 @@ sealed partial class SettingsWindow : Window
         var cards = new List<FrameworkElement> { Card(null, info?.Email ?? "Signed in", plan, signOut) };
         if (info is not null) cards.Add(Card(null, left, null, Ui.Row(8, [.. buttons])));
         yield return Group([.. cards]);
-        var foot = Ui.Helper("Pro is €12 a month, extra hours €3. Your own keys stay on this PC and work again after you sign out.");
+        var foot = Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
         foot.Margin = new Thickness(6, 0, 0, 0);
         yield return foot;
     }
@@ -441,7 +441,7 @@ sealed partial class SettingsWindow : Window
         var go = Ui.Button(f.Action, () => _ = f.Go(), Ui.Kind.Primary, height: 32);
         go.IsEnabled = !f.Busy;
         var detail = f.Note ?? (f.CodeSent ? "6 digits, from the email we sent" : "We email you a 6-digit code");
-        var other = Ui.LinkText(f.CodeSent ? "Use another email" : "Not now", () => { if (f.CodeSent) f.Back(); else { signInOpen = false; Render(); } }, 12);
+        var other = Ui.LinkText(f.CodeSent ? "Change email" : "Not now", () => { if (f.CodeSent) f.Back(); else { signInOpen = false; Render(); } }, 12);
         other.Foreground = Palette.Secondary;
         other.HorizontalAlignment = HorizontalAlignment.Right;
         other.Margin = new Thickness(0, -4, 0, 10);
