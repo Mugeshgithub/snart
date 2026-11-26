@@ -7,10 +7,12 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
     struct Seen { let method: String; let url: URL; let headers: [String: String]; let body: Data }
     nonisolated(unsafe) static var seen: [Seen] = []
     nonisolated(unsafe) static var respond: (String) -> (Int, String) = { _ in (200, "{}") }
+    /// Answers by path and body instead, when set.
+    nonisolated(unsafe) static var answer: ((String, Data) -> (Int, String))?
     private static let lock = NSLock()
 
     static func reset(_ respond: @escaping (String) -> (Int, String)) {
-        lock.withLock { seen = []; self.respond = respond }
+        lock.withLock { seen = []; self.respond = respond; answer = nil }
     }
 
     static var session: URLSession {
@@ -34,7 +36,7 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
         let (status, text) = Self.lock.withLock {
             Self.seen.append(Seen(method: request.httpMethod ?? "GET", url: request.url!,
                                   headers: request.allHTTPHeaderFields ?? [:], body: data))
-            return Self.respond(request.url!.path)
+            return Self.answer?(request.url!.path, data) ?? Self.respond(request.url!.path)
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
