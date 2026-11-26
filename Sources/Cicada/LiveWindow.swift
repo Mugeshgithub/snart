@@ -9,8 +9,11 @@ import SwiftUI
 final class LiveWindowController: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private weak var model: AppModel?
+    /// Where earlier builds kept the bubble's frame: taken over once as Normal's.
     private static let autosave = "SnartDrop"
-    static let size = NSSize(width: 340, height: 214)
+    static let size = BubbleSize.normalSize
+    /// The size chosen and each size's frame, kept across launches (`BubbleSize.swift`).
+    private var frames = BubbleFrames.load()
 
     init(model: AppModel) {
         self.model = model
@@ -38,22 +41,63 @@ final class LiveWindowController: NSObject, NSWindowDelegate {
             // Others never see it when you share your screen.
             p.sharingType = .none
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            p.minSize = NSSize(width: 300, height: 150)
-            p.maxSize = NSSize(width: 560, height: 640)
             p.delegate = self
             let host = FirstClickHostingView(rootView: LiveView(model: model, store: model.store, settings: model.settings, notes: model.notes,
                                                                 close: { [weak self] in self?.hide() }))
             host.wantsLayer = true
             host.layer?.backgroundColor = .clear
+            // The window's size is the bubble's to set (Mini is 44 pt tall): SwiftUI's frames don't limit it.
+            host.sizingOptions = []
             p.contentView = host
-            p.setFrameAutosaveName(Self.autosave)
-            if !p.setFrameUsingName(Self.autosave), let screen = NSScreen.main?.visibleFrame {
+            if p.setFrameUsingName(Self.autosave) {
+                if frames.normal == nil { frames.normal = p.frame }
+            } else if let screen = NSScreen.main?.visibleFrame {
                 p.setFrame(NSRect(x: screen.maxX - Self.size.width - 16, y: screen.maxY - Self.size.height - 12,
                                   width: Self.size.width, height: Self.size.height), display: false)
             }
             panel = p
+            apply(frames.size, animate: false)
         }
         panel?.orderFrontRegardless()
+    }
+
+    var size: BubbleSize { frames.size }
+
+    /// Mini, Normal or Large: the frame it had in that size (or its default at the same top-right
+    /// corner), and that size's limits. Out of screen capture in every size: the same panel.
+    func setSize(_ size: BubbleSize) {
+        guard panel != nil else { frames.size = size; frames.save(); model?.bubbleSize = size; return }
+        apply(size, animate: true)
+    }
+
+    /// ⌃⌥M.
+    func cycleSize() { setSize(frames.size.next) }
+
+    private func apply(_ size: BubbleSize, animate: Bool) {
+        guard let p = panel else { return }
+        let screen = (p.screen ?? NSScreen.main)?.visibleFrame ?? p.frame
+        let target = frames.frame(for: size, from: p.frame, screen: screen)
+        frames.size = size
+        // The view switches first, so the full bubble's layout never holds the window at its height.
+        if model?.bubbleSize != size { model?.bubbleSize = size }
+        let (lo, hi) = size.limits(screen: screen)
+        p.minSize = NSSize(width: min(lo.width, p.frame.width), height: min(lo.height, p.frame.height))
+        p.maxSize = NSSize(width: max(hi.width, p.frame.width), height: max(hi.height, p.frame.height))
+        p.setFrame(target, display: true, animate: animate && p.isVisible)
+        p.minSize = lo
+        p.maxSize = hi
+        frames.record(p.frame)
+        frames.save()
+        if model?.bubbleSize != size { model?.bubbleSize = size }
+    }
+
+    func windowDidMove(_ notification: Notification) { remember() }
+    func windowDidResize(_ notification: Notification) { remember() }
+
+    private func remember() {
+        guard let p = panel else { return }
+        frames.record(p.frame)
+        frames.save()
     }
 
     func hide() { panel?.orderOut(nil) }
@@ -113,18 +157,33 @@ struct LiveView: View {
     @ObservedObject var notes: NotesEngine
     @ObservedObject var account = SnartAccount.shared
     var close: () -> Void = {}
+    /// Debug renders only (`bubbleRender`): lines shown as a running meeting's, nothing heard.
+    var preview: [TranscriptLine]? = nil
     /// The drop shows the conversation or the meeting's notes.
     @State private var showNotes = false
+    /// Large: following the newest line, or reading back (`TranscriptFollow`).
+    @State private var follow = TranscriptFollow()
 
-    private var session: Session? { store.session(store.liveID) }
+    private var size: BubbleSize { model.bubbleSize }
+    private func setSize(_ s: BubbleSize) { model.liveWindow.setSize(s) }
+
+    private var session: Session? {
+        if let preview = preview ?? model.bubblePreview { return Session(id: "preview", title: "", startedAt: Date().addingTimeInterval(-754), endedAt: nil, lines: preview, hasAudio: false) }
+        return store.session(store.liveID)
+    }
+    private var running: Bool { preview != nil || model.bubblePreview != nil || model.running }
 
     var body: some View {
+        if size == .mini { mini } else { full }
+    }
+
+    private var full: some View {
         VStack(spacing: 8) {
             header
             if settings.speakEnabled, let strip = micStrip { strip }
             if let at = model.misheardAt, Date().timeIntervalSince(at) < 20 { misheardStrip }
             if let notice = model.accountNotice { accountStrip(notice) }
-            if showNotes { notesView } else if model.running { transcript } else { idle }
+            if showNotes { notesView } else if running { transcript } else { idle }
             footer
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -141,43 +200,98 @@ struct LiveView: View {
             Spacer(minLength: 4)
             // Under 10 minutes left on the account, the time left takes the clock's place.
             let low = MinutesLeftPill.shows(signedIn: account.signedIn, secondsLeft: account.secondsLeft)
-            if model.running {
-                HStack(spacing: 4) {
-                    if model.liveOn {
-                        Text(verbatim: "LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.accent)
-                            .help("Live mode: translating while people talk")
-                    } else {
-                        Circle().fill(Palette.accent).frame(width: 6, height: 6)
-                    }
-                    if low {
-                        MinutesLeftPill(account: account)
-                    } else if let start = session?.startedAt {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            Text(verbatim: TranscriptExport.clock(max(0, ctx.date.timeIntervalSince(start))))
-                                .font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.secondary)
-                        }
-                    }
+            if running {
+                // At the narrowest bubble, LIVE and the clock don't both fit: the clock goes first.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) { indicator; timeLeftOrClock(low) }
+                    indicator
                 }
             } else if low {
                 MinutesLeftPill(account: account)
             }
-            iconButton(showNotes ? "bubble.left.and.text.bubble.right" : "list.bullet.rectangle",
-                       help: showNotes ? "Back to the conversation" : "Meeting notes") {
-                withAnimation(.easeOut(duration: 0.15)) { showNotes.toggle() }
+            // Tight: five icons fit beside the pair and the clock at the narrowest bubble (300 pt).
+            HStack(spacing: 0) {
+                iconButton(showNotes ? "bubble.left.and.text.bubble.right" : "list.bullet.rectangle",
+                           help: showNotes ? "Back to the conversation" : "Meeting notes") {
+                    withAnimation(.easeOut(duration: 0.15)) { showNotes.toggle() }
+                }
+                iconButton("arrow.down.right.and.arrow.up.left", help: "Smaller (⌃⌥M cycles the sizes)",
+                           enabled: size.smaller != nil) { size.smaller.map(setSize) }
+                iconButton("arrow.up.left.and.arrow.down.right", help: "Larger: the whole meeting (double-click the top bar)",
+                           enabled: size.larger != nil) { size.larger.map(setSize) }
+                iconButton("gearshape", help: "Settings") { model.openSettings(.ai) }
+                iconButton("xmark", help: "Hide (open it again from the menu bar)") { close() }
             }
-            iconButton("gearshape", help: "Settings") { model.openSettings(.ai) }
-            iconButton("xmark", help: "Hide (open it again from the menu bar)") { close() }
         }
         .frame(height: 22)
+        // A double-click on the bar: Normal ⇄ Large. The buttons keep their own clicks.
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { setSize(size.toggled) }
     }
 
-    private func iconButton(_ name: String, help: String, action: @escaping () -> Void) -> some View {
+    @ViewBuilder private var indicator: some View {
+        if model.liveOn {
+            Text(verbatim: "LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.accent)
+                .fixedSize()
+                .help("Live mode: translating while people talk")
+        } else {
+            Circle().fill(Palette.accent).frame(width: 6, height: 6)
+        }
+    }
+
+    @ViewBuilder private func timeLeftOrClock(_ low: Bool) -> some View {
+        if low {
+            MinutesLeftPill(account: account)
+        } else if let start = session?.startedAt {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(verbatim: TranscriptExport.clock(max(0, ctx.date.timeIntervalSince(start))))
+                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.secondary).fixedSize()
+            }
+        }
+    }
+
+    private func iconButton(_ name: String, help: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: name).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
-                .frame(width: 20, height: 20).contentShape(Circle())
+                .frame(width: 19, height: 20).contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
         .help(help)
+    }
+
+    // MARK: Mini
+
+    /// One line: the brand, live or not, the pair, and the newest translation. A click opens Normal.
+    private var mini: some View {
+        HStack(spacing: 8) {
+            BrandMark(size: 14)
+            if model.liveOn {
+                Text(verbatim: "LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.accent)
+            } else if running {
+                Circle().fill(Palette.accent).frame(width: 6, height: 6)
+            }
+            direction
+            Text(verbatim: miniLine).font(.system(size: 11.5, design: .rounded))
+                .foregroundStyle(miniLine.isEmpty ? Palette.tertiary : Palette.ink)
+                .lineLimit(1).truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .frame(minWidth: 300, maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+        .background(DropBackground(radius: 22))
+        .contentShape(Rectangle())
+        .onTapGesture { setSize(.normal) }
+        .help("Click to open (⌃⌥M cycles the sizes)")
+    }
+
+    /// The newest translated line: Live mode's caption, else the meeting's last line, else what is heard.
+    private var miniLine: String {
+        if model.liveOn, !model.liveCaption.dst.isEmpty { return model.liveCaption.dst }
+        if let last = session?.lines.last, let dst = last.dst, !dst.isEmpty { return dst }
+        if !model.draft.dst.isEmpty { return model.draft.dst }
+        return running ? "Listening…" : "Not listening"
     }
 
     private var mine: String { model.myCode.uppercased() }
@@ -240,7 +354,8 @@ struct LiveView: View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    let lines = Array((session?.lines ?? []).suffix(80))
+                    // Large holds the whole meeting; Normal the latest stretch.
+                    let lines = size == .large ? (session?.lines ?? []) : Array((session?.lines ?? []).suffix(80))
                     if lines.isEmpty && model.draft.src.isEmpty {
                         Text(verbatim: "Listening…").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                             .frame(maxWidth: .infinity, alignment: .center).padding(.top, 18)
@@ -255,15 +370,35 @@ struct LiveView: View {
                         pair(label: theirs, src: model.draft.src, dst: model.draft.dst, me: false).opacity(0.55)
                     }
                     Color.clear.frame(height: 1).id("end")
+                        .onAppear { follow.endVisible(true) }
+                        .onDisappear { follow.endVisible(false) }
                 }
                 .padding(.horizontal, 2)
+            }
+            .overlay(alignment: .bottom) {
+                if size == .large, follow.showsJump {
+                    Button {
+                        follow.jump()
+                        withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
+                    } label: {
+                        Label("Jump to latest", systemImage: "arrow.down").font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Palette.ink).padding(.horizontal, 10).frame(height: 22).modifier(Bead())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 4)
+                }
             }
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14),
                                          .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: session?.lines.count) { _, _ in withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: model.draft) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
-            .onChange(of: model.liveCaption) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            // Large stays where the user scrolled to read; otherwise every new line comes into view.
+            .onChange(of: session?.lines.count) { _, _ in
+                guard size != .large || follow.newLine() else { return }
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: model.draft) { _, _ in if size != .large || follow.following { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: model.liveCaption) { _, _ in if size != .large || follow.following { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: size) { _, _ in follow.jump(); proxy.scrollTo("end", anchor: .bottom) }
         }
         .frame(maxHeight: .infinity)
     }
@@ -441,7 +576,7 @@ struct LiveView: View {
 
     @ViewBuilder
     private var footer: some View {
-        if model.endAsked && model.running { endConfirm } else { talkRow }
+        if model.endAsked && running { endConfirm } else { talkRow }
     }
 
     /// "End meeting?" in place of the talk line: keeping going is the easy, default answer.
@@ -483,7 +618,7 @@ struct LiveView: View {
             }
             .padding(.horizontal, 10).frame(height: 26)
             .modifier(Bead())
-            if model.running {
+            if running {
                 Button {
                     // Nothing said yet: nothing to lose, so no question.
                     model.requestStop()
@@ -540,11 +675,11 @@ struct LiveView: View {
                 return model.liveMine.isEmpty ? "Live: just talk, they hear \(theirName)" : model.liveMine
             }
             // The room mic and hands-free share your microphone: in-person mode pauses hands-free.
-            if settings.speakHandsFree, settings.hearsRoom, model.running {
+            if settings.speakHandsFree, settings.hearsRoom, running {
                 return "Hands-free is paused: In-person mode uses the mic. Hold right ⌥"
             }
             if settings.speakHandsFree {
-                return model.running ? "Hands-free: just talk, they hear \(theirName)" : "Hands-free starts when you start listening"
+                return running ? "Hands-free: just talk, they hear \(theirName)" : "Hands-free starts when you start listening"
             }
             return "Hold right ⌥ to speak \(theirName)"
         case .listening: return model.liveSource.isEmpty ? "Listening to you…" : model.liveSource

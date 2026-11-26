@@ -18,6 +18,13 @@ final class AppModel: ObservableObject {
     let talkCombo = HotKey(id: 1, shortcut: .defaultTalk)
     let talkRight = RightOptionKey()
     let toggleKey = HotKey(id: 2, shortcut: .defaultToggle)
+    /// ⌃⌥M: the live bubble Mini → Normal → Large. Not ⌥⌘M, which is "Minimise all" in macOS apps.
+    let bubbleKey = HotKey(id: 3, shortcut: AppModel.bubbleShortcut)
+    static let bubbleShortcut = Shortcut(keyCode: kVK_ANSI_M, modifiers: controlKey | optionKey)
+    /// The live bubble's size (`BubbleSize`), as the controller set it.
+    @Published var bubbleSize: BubbleSize = BubbleFrames.load().size
+    /// Debug only (`bubblePreview`): made-up lines the bubble shows as a running meeting's.
+    @Published var bubblePreview: [TranscriptLine]?
     lazy var listen = ListenEngine(settings: settings)
     /// The one echo-cancelling mic unit, shared by the talk key and 电脑和会议室's room.
     let voiceMic = VoiceMic()
@@ -509,6 +516,9 @@ final class AppModel: ObservableObject {
         toggleKey.onDown = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.cycleDisplay() } }
         }
+        bubbleKey.onDown = { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.liveWindow.cycleSize() } }
+        }
         applyToggleKey()
         refreshOutputs()
         let watch = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
@@ -609,7 +619,7 @@ final class AppModel: ObservableObject {
         outputs = AudioDevices.outputs()
     }
 
-    var virtualMic: OutputDevice? { outputs.first(where: \.isVirtualMic) }
+    var virtualMic: OutputDevice? { AudioDevices.preferredVirtual(outputs, channels: AudioDevices.outputChannels) }
 
     // MARK: Permissions (all from the UI, no Terminal)
 
@@ -1253,9 +1263,12 @@ final class AppModel: ObservableObject {
 
     func applyToggleKey() {
         toggleKey.unregister()
+        bubbleKey.unregister()
         guard !shortcutsSuspended else { return }
         let ok = toggleKey.register(settings.toggleKey)
         if toggleKeyTaken == ok { toggleKeyTaken = !ok }
+        // Never over the user's own toggle shortcut.
+        if settings.toggleKey != Self.bubbleShortcut { bubbleKey.register() }
     }
 
     func allowTalkKey() {
@@ -2108,6 +2121,17 @@ final class AppModel: ObservableObject {
         MainThreadWatchdog.shared.start()
     }
 
+    /// Made-up lines of a French and English meeting, for renders.
+    static func previewLines(_ count: Int) -> [TranscriptLine] {
+        (0..<count).map { i -> TranscriptLine in
+            let them = i % 3 != 2
+            return TranscriptLine(id: "p\(i)", t: Double(i * 22), speaker: them ? "them" : "me",
+                                  src: them ? "Alors, pour le point \(i + 1), on livre mardi mais pas avant midi." : "That works, let's confirm item \(i + 1) by email.",
+                                  dst: them ? "So, for item \(i + 1), we deliver Tuesday but not before noon." : "Ça marche, confirmons le point \(i + 1) par e-mail.",
+                                  srcLang: them ? "fr" : "en", dstLang: them ? "en" : "fr")
+        }
+    }
+
     func debugCommand(_ cmd: String) {
         debugLog("debug command: \(cmd)")
         let parts = cmd.split(separator: ":", maxSplits: 1).map(String.init)
@@ -2576,6 +2600,31 @@ final class AppModel: ObservableObject {
             }
         case "liveChunk":   // liveChunk:<ms>: the size of the audio chunks Live mode sends Scribe.
             LiveSide.chunkBytes = max(320, (Int(arg) ?? 100) * 32)
+        case "bubbleSize":   // bubbleSize:<mini|normal|large>, or empty to cycle like ⌃⌥M.
+            if let size = BubbleSize(rawValue: arg) { liveWindow.setSize(size) } else { liveWindow.cycleSize() }
+        case "bubblePreview":   // bubblePreview:<lines> (0: off): the real bubble window with made-up lines.
+            let n = Int(arg) ?? 0
+            bubblePreview = n > 0 ? Self.previewLines(n) : nil
+            liveWindow.show()
+        case "bubbleRender":
+            // bubbleRender:<mini|normal|large>,<width>,<height>[,<lines>]=<png>: the bubble in that size with
+            // that many made-up lines of a running meeting (nothing heard). The window's own size is left alone.
+            let p = arg.split(separator: "=", maxSplits: 1).map(String.init)
+            let q = p.first?.split(separator: ",").map(String.init) ?? []
+            guard p.count == 2, q.count >= 3, let size = BubbleSize(rawValue: q[0]),
+                  let w = Double(q[1]), let h = Double(q[2]) else { break }
+            let count = q.count > 3 ? Int(q[3]) ?? 0 : 0
+            let lines = Self.previewLines(count)
+            let was = bubbleSize
+            bubbleSize = size
+            let r = ImageRenderer(content: LiveView(model: self, store: store, settings: settings, notes: notes,
+                                                    preview: count > 0 ? lines : nil)
+                .frame(width: w, height: h).background(Color(red: 0.86, green: 0.89, blue: 0.94)))
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p[1]))
+            }
+            bubbleSize = was
         case "liveSim":   // liveSim:<on|off>: the bubble as in Live mode, nothing heard or sent.
             liveOn = arg != "off"
             liveMine = liveOn ? "Nous pouvons livrer mardi, mais pas avant midi." : ""
