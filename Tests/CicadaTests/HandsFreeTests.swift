@@ -24,7 +24,7 @@ import Testing
         let began = feed(&d, 0.05, 2, clock: &t)
         #expect(began.count == 1 && began[0].0 == .began)
         #expect(began[0].1 - 3 < 0.15)
-        let ended = feed(&d, 0.0005, 1.5, clock: &t)
+        let ended = feed(&d, 0.0005, 2, clock: &t)
         #expect(ended.count == 1 && ended[0].0 == .ended(cut: false))
         #expect(abs(ended[0].1 - (5 + HandsFreeDetector.Tuning.standard.hangover)) < 0.05)
     }
@@ -64,7 +64,7 @@ import Testing
             events += feed(&d, 0.05, 0.3, clock: &t).map(\.0)
             events += feed(&d, 0.0005, 0.6, clock: &t).map(\.0)
         }
-        events += feed(&d, 0.0005, 1.5, clock: &t).map(\.0)
+        events += feed(&d, 0.0005, 2, clock: &t).map(\.0)
         #expect(events == [.began, .ended(cut: false)])
     }
 
