@@ -176,8 +176,8 @@ final class AppModel: ObservableObject {
     /// The Snart account: signed in, calls go through its server (`SnartAccount.swift`, `AccountMeeting.swift`).
     let account = SnartAccount.shared
     /// The meeting's check-ins with the server while signed in.
-    var meter = MeetingMeter()
     var meterTask: Task<Void, Never>?
+    var accountWatch: AnyCancellable?
     /// Why a meeting stopped by itself for the account, one calm line in the bubble.
     @Published var accountNotice: AccountNotice?
     /// Waiting for the sentence being said or spoken to end before the account's stop.
@@ -846,7 +846,7 @@ final class AppModel: ObservableObject {
 
     /// `endedAt`: when a meeting that ends by itself really ended (see `autoEnd`).
     func stop(endedAt: Date? = nil) {
-        meter.end()
+        account.listeningStopped()
         autoEnded = false
         endWatch = nil
         setEnding(nil)
@@ -2520,9 +2520,10 @@ final class AppModel: ObservableObject {
             if arg == "off" { accountNotice = nil }
         case "snartNotice":
             // snartNotice:<free|pro|signedOut|off>: the bubble's account line, without stopping anything.
-            accountNotice = arg == "free" ? .outOfMinutes(.free) : arg == "pro" ? .outOfMinutes(.pro) : arg == "signedOut" ? .signedOut : nil
+            accountNotice = arg == "free" ? .outOfMinutes(.free) : arg == "pro" ? .outOfMinutes(.pro) : arg == "signedOut" ? .signedOut
+                : arg == "busy" ? .busy : arg == "elsewhere" ? .elsewhere : nil
         case "snartState":
-            debugLog("snart: routes=\(SnartAccount.routes) simulated=\(account.simulated) plan=\(account.plan) left=\(account.secondsLeft.map(String.init) ?? "?") out=\(account.outOfMinutes) meeting=\(meter.meeting != nil) server=\(SnartServer.api.absoluteString)")
+            debugLog("snart: routes=\(SnartAccount.routes) simulated=\(account.simulated) plan=\(account.plan) left=\(account.secondsLeft.map(String.init) ?? "?") out=\(account.outOfMinutes) meeting=\(account.meter.meeting != nil) server=\(SnartServer.api.absoluteString)")
         case "setupRender":
             // setupRender:<step 1-6>[,own]=<png>: the setup window's step; `own` shows the own-keys view.
             let p = arg.split(separator: "=", maxSplits: 1).map(String.init)
@@ -2551,8 +2552,8 @@ final class AppModel: ObservableObject {
             case "failed": recorder.show(.ready, seconds: 74); upload.phase = .failed(CloneUpload.say(.cloneFailed))
             default: break
             }
-            let view: AnyView = p[0] == "delete"
-                ? AnyView(DeleteVoiceView(account: account, close: {}))
+            let view: AnyView = p[0] == "deleteAccount" ? AnyView(DeleteAccountView(account: account, close: {}))
+                : p[0] == "delete" ? AnyView(DeleteVoiceView(account: account, close: {}))
                 : AnyView(CloneVoiceView(model: self, account: account, recorder: recorder, upload: upload,
                                          consent: ["ready", "uploading", "failed"].contains(p[0]), close: {}))
             let r = ImageRenderer(content: view.background(Color(red: 0.965, green: 0.969, blue: 0.976)))
@@ -2893,6 +2894,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     func applicationWillTerminate(_ notification: Notification) {
         model.stop()
+        // The meeting ends now, so the next start (here or on another Mac) needn't wait it out.
+        SnartAccount.endOnQuit(model.account.meter.meeting, token: SnartAccount.token)
         // Other apps would be left on the virtual mic, hearing nothing.
         model.systemMic.release()
     }

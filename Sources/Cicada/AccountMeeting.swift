@@ -1,26 +1,39 @@
 // Copyright 2026 CognivexAI. Apache License 2.0.
+import Combine
 import Foundation
 
-/// Why a meeting stopped for the account: one line in the bubble with what to do next.
+/// The account in one line in the bubble: why a meeting stopped and what to do next, or a calm
+/// word that the service is busy for a moment.
 enum AccountNotice: Equatable {
     case outOfMinutes(SnartMe.Plan)
     case signedOut
+    /// ElevenLabs or OpenRouter refused (502 upstream): nothing is wrong with the account.
+    case busy
+    /// Another meeting of this account is open, most likely on the other computer.
+    case elsewhere
 
     var text: String {
         switch self {
         case .outOfMinutes(.free): "Your free minutes are used up."
         case .outOfMinutes(.pro): "Your hours are used up."
         case .signedOut: "Signed out of Snart."
+        case .busy: "Snart's service is busy, try again soon."
+        case .elsewhere: "Snart is in use on another computer."
         }
     }
 
+    /// Empty: nothing to press, it goes by itself.
     var action: String {
         switch self {
         case .outOfMinutes(.free): "Upgrade"
         case .outOfMinutes(.pro): "Buy an hour"
         case .signedOut: "Sign in"
+        case .busy, .elsewhere: ""
         }
     }
+
+    /// Passing notices clear themselves after a while.
+    var passing: Bool { self == .busy || self == .elsewhere }
 }
 
 /// The Snart account in the app: which service calls go to, the meeting's check-ins every 30 s,
@@ -48,15 +61,35 @@ extension AppModel {
             guard let self, self.interpreting else { return }
             self.stopForAccount(.signedOut)
         }
+        account.onBusy = { [weak self] in self?.passingNotice(.busy) }
+        account.onMeetingElsewhere = { [weak self] in self?.passingNotice(.elsewhere) }
+        // Interpreting starts: the meeting checks in at once, before the first sentence is sent.
+        accountWatch = Publishers.CombineLatest($running, $speakPhase).sink { [weak self] running, phase in
+            self?.account.tick(interpreting: running || phase != .idle)
+        }
         accountChanged()
-        if SnartAccount.routes { Task { await account.refresh() } }
+        if SnartAccount.routes {
+            Task {
+                await account.endStaleMeeting()
+                await account.refresh()
+            }
+        }
+    }
+
+    /// A notice that goes by itself, never over one that asks for something.
+    private func passingNotice(_ notice: AccountNotice) {
+        guard accountNotice == nil || accountNotice?.passing == true else { return }
+        accountNotice = notice
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            if self?.accountNotice == notice { self?.accountNotice = nil }
+        }
     }
 
     /// The check-in loop runs only while signed in.
     private func accountChanged() {
         meterTask?.cancel()
         meterTask = nil
-        meter.end()
         if SnartAccount.routes {
             accountNotice = accountNotice == .signedOut ? nil : accountNotice
             meterTask = Task { [weak self] in
@@ -68,10 +101,7 @@ extension AppModel {
         }
     }
 
-    private func meterTick() {
-        guard let id = meter.tick(active: interpreting, now: Date()) else { return }
-        Task { await account.beat(id) }
-    }
+    private func meterTick() { account.tick(interpreting: interpreting) }
 
     /// Start pressed with no minutes left: the bubble says why instead.
     func accountBlocksStart(byUser: Bool) -> Bool {
@@ -108,6 +138,7 @@ extension AppModel {
         case .outOfMinutes(.free): account.checkout(.pro)
         case .outOfMinutes(.pro): account.checkout(.hour)
         case .signedOut: openSettings(.ai)
+        case .busy, .elsewhere: break
         }
         accountNotice = nil
     }

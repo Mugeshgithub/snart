@@ -399,10 +399,12 @@ struct LiveView: View {
             Image(systemName: "clock").font(.system(size: 10)).foregroundStyle(Palette.tertiary)
             Text(verbatim: notice.text).font(.system(size: 10.5)).foregroundStyle(Palette.ink).lineLimit(1)
             Spacer(minLength: 4)
-            Button { model.accountAction(notice) } label: {
-                Text(verbatim: notice.action).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Palette.brand)
+            if !notice.action.isEmpty {
+                Button { model.accountAction(notice) } label: {
+                    Text(verbatim: notice.action).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Palette.brand)
+                }
+                .buttonStyle(.plain).fixedSize()
             }
-            .buttonStyle(.plain).fixedSize()
             Button { model.accountNotice = nil } label: {
                 Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Palette.tertiary)
             }
