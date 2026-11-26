@@ -920,11 +920,23 @@ public sealed class LingClient
         try { return JsonNode.Parse(text[a..(z + 1)]) is JsonObject; } catch (JsonException) { return false; }
     }
 
+    /// Snart's server answers at most this many tokens.
+    public const int SnartMaxTokens = 2000;
+
     async Task<JsonNode> Post(Uri url, string payload, string k, double timeout, CancellationToken cancel)
     {
         // Snart's server takes the same chat body at /api/translate and answers as OpenRouter does.
         var server = Account is { SignedIn: true } a && a.Serves(url) ? a : null;
-        if (server is not null) url = new Uri(server.Base, "api/translate");
+        if (server is not null)
+        {
+            url = new Uri(server.Base, "api/translate");
+            // The server caps max_tokens at 2000 (and picks the model itself).
+            if (JsonNode.Parse(payload) is JsonObject o && o["max_tokens"] is JsonValue m && m.TryGetValue<int>(out var t) && t > SnartMaxTokens)
+            {
+                o["max_tokens"] = SnartMaxTokens;
+                payload = o.ToJsonString();
+            }
+        }
         // Snart: Claude through Anthropic's own Messages API, the request and answer converted.
         var anthropic = server is null && Anthropic.Serves(url);
         if (anthropic)
@@ -948,7 +960,15 @@ public sealed class LingClient
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         cts.CancelAfter(TimeSpan.FromSeconds(timeout));
         HttpResponseMessage res;
-        try { res = await http.SendAsync(req, cts.Token); }
+        // Through the server: a meeting checked in for (409 no_meeting) or a moment's wait (429
+        // slow_down), then once more; each try is a fresh request.
+        HttpRequestMessage Again()
+        {
+            var r = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
+            server!.Authorize(r);
+            return r;
+        }
+        try { res = server is not null ? await server.SendPaid(http, Again, HttpCompletionOption.ResponseContentRead, cts.Token) : await http.SendAsync(req, cts.Token); }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new LingException(LingException.Kind.Timeout); }
         catch (HttpRequestException e)
         {

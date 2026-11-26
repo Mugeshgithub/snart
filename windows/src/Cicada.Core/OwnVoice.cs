@@ -15,11 +15,14 @@ public interface IMicRecorder
 
 /// "Create your voice" (Pro): the user reads a passage for one to two minutes, listens back, ticks
 /// the consent box, and the recording goes to Snart's server, which makes the voice at ElevenLabs.
-/// At least 45 s; it stops by itself at 3 min. The recording lives in memory and, for the upload
-/// only, in a temp WAV that is deleted right after.
+/// At least 45 s; it stops by itself at 2 min, so the 16 kHz WAV (32 KB a second, about 3.8 MB)
+/// fits the server's 4 MB. The recording lives in memory and, for the upload only, in a temp WAV
+/// that is deleted right after. A recording with no sound in it is never sent.
 public sealed class OwnVoiceRecording(Func<IMicRecorder?> mic, Func<DateTime>? now = null)
 {
-    public const double MinSeconds = 45, MaxSeconds = 180;
+    public const double MinSeconds = 45, MaxSeconds = 120;
+    /// Loudest sample below this (about -40 dBFS) is a silent recording: a muted or wrong mic.
+    public const short SilentPeak = 330;
 
     /// About 70 s read aloud (the Mac's CloneVoiceView.reading, word for word): plain talk with
     /// questions, numbers and a change of mood, so the voice learns more than one tone.
@@ -53,8 +56,10 @@ public sealed class OwnVoiceRecording(Func<IMicRecorder?> mic, Func<DateTime>? n
 
     public float Level => recorder?.Level ?? 0;
     public bool LongEnough => Wav is not null && Seconds >= MinSeconds;
+    /// Nothing but silence came in (the Mac's "No sound from the microphone").
+    public bool Silent { get; private set; }
     /// Upload is offered once the box is ticked and the reading is long enough.
-    public bool CanUpload(bool consent) => consent && LongEnough && State is Phase.Recorded or Phase.Failed;
+    public bool CanUpload(bool consent) => consent && LongEnough && !Silent && State is Phase.Recorded or Phase.Failed;
 
     /// Starts (or restarts) recording. False when there is no microphone or it wouldn't open.
     public bool Start()
@@ -76,7 +81,7 @@ public sealed class OwnVoiceRecording(Func<IMicRecorder?> mic, Func<DateTime>? n
         return true;
     }
 
-    /// On the window's timer. True when it stopped by itself at 3 minutes.
+    /// On the window's timer. True when it stopped by itself at 2 minutes.
     public bool Tick()
     {
         if (State != Phase.Recording) return false;
@@ -91,13 +96,17 @@ public sealed class OwnVoiceRecording(Func<IMicRecorder?> mic, Func<DateTime>? n
         if (State != Phase.Recording || recorder is null) return;
         var pcm = recorder.Stop();
         recorder = null;
-        // Never more than 3 minutes, whatever the device handed back.
+        // Never more than 2 minutes, whatever the device handed back.
         var max = (int)(MaxSeconds * Segmenter.Rate);
         if (pcm.Length > max) pcm = pcm[..max];
         Wav = Cicada.Wav.Bytes(pcm);
         Seconds = pcm.Length / (double)Segmenter.Rate;
         State = Phase.Recorded;
-        Problem = Seconds < MinSeconds ? $"That was {(int)Seconds} s. Read for at least {(int)MinSeconds} s, then stop." : null;
+        var peak = 0;
+        foreach (var x in pcm) { var a = Math.Abs((int)x); if (a > peak) peak = a; }
+        Silent = peak < SilentPeak;
+        Problem = Silent ? SnartAccount.Say(SnartAccount.Result.Silent)
+            : Seconds < MinSeconds ? $"That was {(int)Seconds} s. Read for at least {(int)MinSeconds} s, then stop." : null;
     }
 
     /// Re-record, or the window closed: the recording is dropped.
@@ -106,6 +115,7 @@ public sealed class OwnVoiceRecording(Func<IMicRecorder?> mic, Func<DateTime>? n
         if (recorder is not null) { try { recorder.Stop(); } catch { } recorder = null; }
         Wav = null;
         Seconds = 0;
+        Silent = false;
         State = Phase.Idle;
     }
 
@@ -113,6 +123,7 @@ public sealed class OwnVoiceRecording(Func<IMicRecorder?> mic, Func<DateTime>? n
     public async Task<(SnartAccount.Result Result, string? VoiceId)> Upload(SnartAccount account, bool consent, CancellationToken cancel = default)
     {
         if (!consent) return (SnartAccount.Result.NeedsConsent, null);
+        if (Silent) return (SnartAccount.Result.Silent, null);
         if (!LongEnough || Wav is null) return (SnartAccount.Result.TooShort, null);
         var path = Path.Combine(Path.GetTempPath(), "snart-voice-" + Guid.NewGuid().ToString("N") + ".wav");
         LastTempFile = path;

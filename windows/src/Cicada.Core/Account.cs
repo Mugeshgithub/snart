@@ -32,17 +32,24 @@ public sealed class SnartAccount
     public const int LowSeconds = 10 * 60;
 
     public enum Result { Sent, SignedIn, BadEmail, DisposableEmail, TooMany, BadCode, BadDevice, SignedOut, UsedUp, Offline, Failed,
-        Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed }
+        Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed, CloneLimit, Busy, ServiceBusy, MeetingOpen, Silent }
 
     readonly AIKey key;
     readonly Func<string?> server;
     readonly Func<string?> machineGuid;
     readonly HttpClient http;
+    readonly string meetingFile;
     string? device;
+    /// A meeting whose end didn't reach the server (offline): ended first if the server says
+    /// one of ours is still open.
+    Guid? unended;
 
-    public SnartAccount(AIKey key, Func<string?>? server = null, Func<string?>? machineGuid = null, HttpMessageHandler? handler = null)
+    /// `meetingFile` keeps the current meeting id, so a restart mid-meeting resumes it.
+    public SnartAccount(AIKey key, Func<string?>? server = null, Func<string?>? machineGuid = null, HttpMessageHandler? handler = null, string? meetingFile = null)
     {
         this.key = key;
+        this.meetingFile = meetingFile ?? Path.Combine(Paths.Root, "snart-meeting");
+        Meeting = LoadMeeting();
         this.server = server ?? (() => null);
         this.machineGuid = machineGuid ?? (() => null);
         http = handler is null ? new HttpClient() : new HttpClient(handler);
@@ -65,6 +72,18 @@ public sealed class SnartAccount
     public event Action? SignedOutByServer;
     /// A beat or a routed call got 402.
     public event Action? UsedUp;
+
+    /// The meeting this app is in (or resumes after a restart); null between meetings.
+    public Guid? Meeting { get; private set; }
+    /// Another device of the account has a meeting open (409 meeting_open): check-ins wait quietly.
+    public bool MeetingElsewhere { get; private set; }
+    /// When the server last said its own services were busy (502 upstream): a calm line for a while.
+    public DateTime? ServiceBusyAt { get; private set; }
+    public bool ServiceBusy => ServiceBusyAt is { } at && (DateTime.UtcNow - at).TotalSeconds < 20;
+    /// The last paid call's time: a meeting opened only for one (a voice preview) ends when idle.
+    public DateTime LastPaidAt { get; private set; }
+    /// How a retry waits (slow_down, busy); tests make it instant.
+    public Func<TimeSpan, Task> Wait { get; set; } = t => Task.Delay(t);
 
     /// Lowercase sha256 of "snart-device:" + the machine's MachineGuid.
     public static string DeviceHash(string machineGuid) =>
@@ -136,12 +155,14 @@ public sealed class SnartAccount
         return true;
     }
 
-    /// Signs out here and, best effort, on the server. The user's own keys take over again.
-    public async Task SignOut(CancellationToken cancel = default)
+    /// Signs out here and, best effort, on the server (`all`: every device of the account). The
+    /// meeting ends first. The user's own keys take over again.
+    public async Task SignOut(bool all = false, CancellationToken cancel = default)
     {
         if (SignedIn)
         {
-            try { await Send(() => Request(HttpMethod.Delete, "api/me"), cancel, observe: false); } catch { }
+            await EndMeeting(cancel);
+            try { await Send(() => Request(HttpMethod.Delete, all ? "api/me?all=1" : "api/me"), cancel, observe: false); } catch { }
         }
         Forget();
         Log.Debug("account: signed out");
@@ -153,11 +174,35 @@ public sealed class SnartAccount
         key.Remove(TokenName);
         Info = null;
         OutOfMinutes = false;
+        MeetingElsewhere = false;
+        Meeting = null;
+        unended = null;
+        SaveMeeting();
+    }
+
+    /// Deletes the account, the voice and the subscription on the server, then signs out here.
+    /// A delete already running (409 busy) is waited for once.
+    public async Task<Result> DeleteAccount(CancellationToken cancel = default)
+    {
+        await EndMeeting(cancel);
+        for (var attempt = 0; ; attempt++)
+        {
+            var (status, body) = await Send(() => Request(HttpMethod.Delete, "api/account"), cancel, observe: false, timeout: 60);
+            if (status == HttpStatusCode.Conflict && ErrorCode(body) == "busy" && attempt == 0) { await Wait(TimeSpan.FromSeconds(3)); continue; }
+            if (status == 0) return Result.Offline;
+            if (status == HttpStatusCode.Unauthorized) { Forget(); Changed?.Invoke(); return Result.SignedOut; }
+            if (status != HttpStatusCode.OK) return ErrorCode(body) == "busy" ? Result.Busy : Result.Failed;
+            Log.Debug("account: deleted");
+            Forget();
+            Changed?.Invoke();
+            return Result.Sent;
+        }
     }
 
     // MARK: Meetings and billing
 
-    /// One meeting check-in. The minutes left come back; 402 when they are used up.
+    /// One meeting check-in. The minutes left come back; 402 when they are used up, MeetingOpen
+    /// when another meeting of the account is open.
     public async Task<Result> Beat(Guid meeting, CancellationToken cancel = default)
     {
         if (!SignedIn) return Result.SignedOut;
@@ -165,13 +210,122 @@ public sealed class SnartAccount
         if (status == 0) return Result.Offline;
         if (status == HttpStatusCode.Unauthorized) return Result.SignedOut;
         if (status == HttpStatusCode.PaymentRequired) return Result.UsedUp;
-        if (status != HttpStatusCode.OK) return Result.Failed;
+        if (status == HttpStatusCode.Conflict && ErrorCode(body) == "meeting_open") return Result.MeetingOpen;
+        if (status == HttpStatusCode.TooManyRequests && ErrorCode(body) == "slow_down") return Result.Busy;
+        if (status != HttpStatusCode.OK) return ErrorCode(body) == "bad_meeting" ? Result.BadDevice : Result.Failed;
+        SecondsLeft(body);
+        return Result.Sent;
+    }
+
+    void SecondsLeft(string body)
+    {
         if (Parse(body)?["secondsLeft"] is JsonValue v && v.TryGetValue<double>(out var left) && Info is { } info)
         {
             Info = info with { SecondsLeft = (int)left };
             Changed?.Invoke();
         }
-        return Result.Sent;
+    }
+
+    /// Checks in to this app's meeting, opening one (a new id, saved to disk) if there is none.
+    /// A meeting of ours whose end never reached the server is ended first when it blocks this
+    /// one; an id the server refuses (another account's, after switching) is replaced once.
+    public async Task<Result> CheckIn(CancellationToken cancel = default)
+    {
+        if (!SignedIn) return Result.SignedOut;
+        if (Meeting is null) { Meeting = Guid.NewGuid(); SaveMeeting(); }
+        var r = await Beat(Meeting.Value, cancel);
+        if (r == Result.MeetingOpen && unended is { } old && old != Meeting)
+        {
+            Log.Debug("account: ending an earlier meeting of ours first");
+            await End(old, cancel);
+            r = await Beat(Meeting.Value, cancel);
+        }
+        else if (r == Result.BadDevice)
+        {
+            Meeting = Guid.NewGuid(); SaveMeeting();
+            r = await Beat(Meeting.Value, cancel);
+        }
+        var elsewhere = r == Result.MeetingOpen;
+        if (elsewhere != MeetingElsewhere)
+        {
+            MeetingElsewhere = elsewhere;
+            if (elsewhere) Log.Debug("account: another device has a meeting open, waiting");
+            Changed?.Invoke();
+        }
+        return r;
+    }
+
+    /// The meeting stopped (listening ended, sign-out, quit): the server gets the unused time back
+    /// and another meeting can start at once.
+    public async Task EndMeeting(CancellationToken cancel = default)
+    {
+        if (Meeting is not { } id) return;
+        Meeting = null;
+        MeetingElsewhere = false;
+        SaveMeeting();
+        if (SignedIn) await End(id, cancel);
+    }
+
+    async Task End(Guid id, CancellationToken cancel)
+    {
+        var (status, body) = await Send(() => Request(HttpMethod.Post, "api/meeting/end", Json(new JsonObject { ["meeting"] = id.ToString() })), cancel, timeout: 5);
+        if (status == HttpStatusCode.OK) { if (unended == id) unended = null; SecondsLeft(body); }
+        else if (status == 0 || (int)status >= 500) unended = id;
+    }
+
+    Guid? LoadMeeting()
+    {
+        try { return File.Exists(meetingFile) && Guid.TryParse(File.ReadAllText(meetingFile).Trim(), out var g) ? g : null; }
+        catch (Exception) { return null; }
+    }
+
+    void SaveMeeting()
+    {
+        try
+        {
+            if (Meeting is { } m) { Directory.CreateDirectory(Path.GetDirectoryName(meetingFile)!); File.WriteAllText(meetingFile, m.ToString()); }
+            else File.Delete(meetingFile);
+        }
+        catch (Exception e) { Log.Debug($"account: meeting file {e.GetType().Name}"); }
+    }
+
+    /// A paid call (hear, translate, speak) through `client`, made fresh by `make` for each try.
+    /// 409 no_meeting: check in, then once more. 429 slow_down: wait 1 to 2 s, then once more.
+    /// 502 upstream: noted (ServiceBusy), never a sign-out or the end of the minutes. The answer is
+    /// handed back with its body readable.
+    public async Task<HttpResponseMessage> SendPaid(HttpClient client, Func<HttpRequestMessage> make, HttpCompletionOption option, CancellationToken cancel)
+    {
+        bool checkedIn = false, waited = false;
+        while (true)
+        {
+            var req = make();
+            LastPaidAt = DateTime.UtcNow;
+            var res = await client.SendAsync(req, option, cancel);
+            if (res.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.TooManyRequests or HttpStatusCode.BadGateway)
+            {
+                var code = ErrorCode(await res.Content.ReadAsStringAsync(cancel));
+                if (code == "no_meeting" && !checkedIn)
+                {
+                    checkedIn = true;
+                    Log.Debug("account: no meeting open, checking in");
+                    if (await CheckIn(cancel) == Result.Sent) { res.Dispose(); req.Dispose(); continue; }
+                }
+                else if (code == "slow_down" && !waited)
+                {
+                    waited = true;
+                    res.Dispose(); req.Dispose();
+                    await Wait(TimeSpan.FromSeconds(1 + Random.Shared.NextDouble()));
+                    continue;
+                }
+                else if (code == "upstream")
+                {
+                    Log.Debug("account: the service behind Snart is busy");
+                    ServiceBusyAt = DateTime.UtcNow;
+                    Changed?.Invoke();
+                }
+            }
+            return res;
+        }
     }
 
     /// The checkout page for "pro" or "hour", to open in the browser. Null when it couldn't be had.
@@ -223,8 +377,10 @@ public sealed class SnartAccount
 
     // MARK: Your own voice
 
-    /// The most the server takes for a clone recording.
-    public const long CloneMaxBytes = 10 * 1024 * 1024;
+    /// The most the server takes for a clone recording (Vercel's body limit).
+    public const long CloneMaxBytes = 4 * 1024 * 1024;
+    /// The consent wording the box shows, by date: the server keeps which one was agreed to.
+    public const string ConsentVersion = "2026-11-27";
 
     /// Makes the user's own voice (Pro) from a recording file. `consent` is the ticked box; without
     /// it nothing is sent. On success the account is read again, so Info.CloneVoiceId is the new voice.
@@ -235,7 +391,7 @@ public sealed class SnartAccount
         try { audio = await File.ReadAllBytesAsync(audioFile, cancel); }
         catch (IOException) { return (Result.Failed, null); }
         if (audio.Length > CloneMaxBytes) return (Result.TooBig, null);
-        var (status, body) = await Send(() =>
+        HttpRequestMessage Make()
         {
             var form = new MultipartFormDataContent("snart-" + Guid.NewGuid().ToString("N"));
             var file = new ByteArrayContent(audio);
@@ -243,8 +399,16 @@ public sealed class SnartAccount
             // Quoted names, as browsers send them: some multipart parsers miss bare ones.
             form.Add(file, "\"file\"", "\"voice.wav\"");
             form.Add(new StringContent("yes"), "\"consent\"");
+            form.Add(new StringContent(ConsentVersion), "\"consentVersion\"");
             return Request(HttpMethod.Post, "api/clone", form);
-        }, cancel, timeout: 120);
+        }
+        var (status, body) = await Send(Make, cancel, timeout: 120);
+        // One already being made (409 busy): wait for it once.
+        if (status == HttpStatusCode.Conflict && ErrorCode(body) == "busy")
+        {
+            await Wait(TimeSpan.FromSeconds(3));
+            (status, body) = await Send(Make, cancel, timeout: 120);
+        }
         if (status == 0) return (Result.Offline, null);
         if (status != HttpStatusCode.OK) return (CloneRefused(status, body), null);
         if (Str(Parse(body)?["cloneVoiceId"]) is not { Length: > 0 } id) return (Result.CloneFailed, null);
@@ -269,7 +433,10 @@ public sealed class SnartAccount
     {
         (_, "needs_pro") or (HttpStatusCode.Forbidden, _) => Result.NeedsPro,
         (_, "needs_consent") => Result.NeedsConsent,
-        (_, "bad_request") or (HttpStatusCode.RequestEntityTooLarge, _) => Result.TooBig,
+        (_, "bad_request") or (_, "too_large") or (HttpStatusCode.RequestEntityTooLarge, _) => Result.TooBig,
+        (_, "too_many") or (HttpStatusCode.TooManyRequests, _) => Result.CloneLimit,
+        (_, "busy") => Result.Busy,
+        (_, "upstream") => Result.ServiceBusy,
         (_, "clone_failed") or (HttpStatusCode.BadGateway, _) => Result.CloneFailed,
         (HttpStatusCode.Unauthorized, _) => Result.SignedOut,
         (HttpStatusCode.PaymentRequired, _) => Result.UsedUp,
@@ -315,6 +482,11 @@ public sealed class SnartAccount
         Result.TooShort => "Read for at least 45 s, then stop.",
         Result.TooBig => "That recording is too large or empty. Record again. Nothing was charged.",
         Result.CloneFailed => "ElevenLabs couldn't make your voice this time. Nothing was charged. Try again.",
+        Result.CloneLimit => "You can make 3 voices a day. Try again tomorrow. Nothing was charged.",
+        Result.Silent => "No sound from the microphone. Check it in Settings › System › Sound.",
+        Result.Busy => "Snart is still working on your last request. Try again in a moment.",
+        Result.ServiceBusy => "Snart's service is busy, try again in a moment.",
+        Result.MeetingOpen => "Your account is in a meeting on another device. Snart starts when that one ends.",
         Result.BadDevice => "This PC can't be signed in. Try again later.",
         Result.Offline => "Can't reach Snart right now. Try again in a moment.",
         _ => "That didn't work. Try again.",
@@ -376,15 +548,17 @@ public sealed class SnartAccount
     static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 }
 
-/// The meeting check-ins: one at the start and every 30 s while interpreting, each meeting its
-/// own uuid. Stops at 402 (UsedUp) or a sign-out; a beat that can't get through is tried again at
-/// the next one, so a network blip never ends a meeting.
+/// The meeting check-ins: one as soon as interpreting starts and every 30 s after, on the
+/// account's meeting id (kept for the whole meeting). Stops at 402 (UsedUp) or a sign-out. A beat
+/// that can't get through is tried again at the next one, so a network blip never ends a meeting;
+/// while another device holds the account's meeting, it waits quietly and tries every 15 s.
 public sealed class MeetingBeats(SnartAccount account, GateClock? clock = null)
 {
+    public const double ElsewhereRetrySeconds = 15;
     readonly GateClock clock = clock ?? new GateClock();
     CancellationTokenSource? run;
 
-    public Guid? Meeting { get; private set; }
+    public Guid? Meeting => run is null ? null : account.Meeting;
     /// The loop of the current meeting (tests wait on it).
     public Task Running { get; private set; } = Task.CompletedTask;
     public event Action? UsedUp;
@@ -393,28 +567,27 @@ public sealed class MeetingBeats(SnartAccount account, GateClock? clock = null)
     {
         Stop();
         if (!account.SignedIn) return;
-        var id = Guid.NewGuid();
-        Meeting = id;
         run = new CancellationTokenSource();
-        Running = Loop(id, run.Token);
+        Running = Loop(run.Token);
     }
 
+    /// Stops checking in; the caller ends the meeting (SnartAccount.EndMeeting).
     public void Stop()
     {
         run?.Cancel();
         run = null;
-        Meeting = null;
     }
 
-    async Task Loop(Guid id, CancellationToken cancel)
+    async Task Loop(CancellationToken cancel)
     {
         while (!cancel.IsCancellationRequested)
         {
-            var r = await account.Beat(id, cancel);
+            var r = await account.CheckIn(cancel);
             if (cancel.IsCancellationRequested) return;
             if (r == SnartAccount.Result.UsedUp) { UsedUp?.Invoke(); return; }
             if (r == SnartAccount.Result.SignedOut) return;
-            try { await clock.Delay(TimeSpan.FromSeconds(SnartAccount.BeatSeconds)).WaitAsync(cancel); }
+            var wait = r == SnartAccount.Result.MeetingOpen ? ElsewhereRetrySeconds : SnartAccount.BeatSeconds;
+            try { await clock.Delay(TimeSpan.FromSeconds(wait)).WaitAsync(cancel); }
             catch (OperationCanceledException) { return; }
         }
     }

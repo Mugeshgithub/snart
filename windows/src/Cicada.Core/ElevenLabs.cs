@@ -49,26 +49,49 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
     {
         var server = ViaServer ? Account : null;
         if (server is null && Key is null) throw new LingException(LingException.Kind.NoKey);
-        using var form = new MultipartFormDataContent("snart-" + Guid.NewGuid().ToString("N"));
-        // The server takes the file and the language; it picks the model itself.
-        if (server is null)
+        if (server is not null)
         {
-            form.Add(new StringContent(HearModel), "model_id");
-            if (!string.IsNullOrEmpty(language)) form.Add(new StringContent(Code(language)), "language_code");
-            form.Add(new StringContent("false"), "tag_audio_events");
+            // The server hears 16 kHz mono 16-bit PCM WAV, at most 30 s at a time (400 bad_audio,
+            // 413 too_large): anything else is never sent, and a longer stretch goes in pieces.
+            if (!IsHearWav(wav)) { Log.Debug("elevenlabs stt: not a 16 kHz mono 16-bit WAV, not sent"); throw new LingException(LingException.Kind.Parse); }
+            var pieces = HearPieces(wav);
+            if (pieces.Count > 1)
+            {
+                var texts = new List<string>();
+                foreach (var piece in pieces) texts.Add(await TranscribeOne(piece, language, server, cancel));
+                return string.Join(" ", texts.Where(t => t.Length > 0));
+            }
         }
-        else if (!string.IsNullOrEmpty(language)) form.Add(new StringContent(Code(language)), "language");
-        var file = new ByteArrayContent(wav);
-        file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
-        form.Add(file, "file", "speech.wav");
-        using var req = server is not null ? server.Request(HttpMethod.Post, "api/hear", form)
-            : new HttpRequestMessage(HttpMethod.Post, new Uri(Api, "speech-to-text")) { Content = form };
-        if (server is null) req.Headers.Add("xi-api-key", Key!);
+        return await TranscribeOne(wav, language, server, cancel);
+    }
+
+    async Task<string> TranscribeOne(byte[] wav, string? language, SnartAccount? server, CancellationToken cancel)
+    {
+        // Made fresh for each try: a retried request can't reuse its content.
+        HttpRequestMessage Make()
+        {
+            var form = new MultipartFormDataContent("snart-" + Guid.NewGuid().ToString("N"));
+            // The server takes the file and the language; it picks the model itself.
+            if (server is null)
+            {
+                form.Add(new StringContent(HearModel), "model_id");
+                if (!string.IsNullOrEmpty(language)) form.Add(new StringContent(Code(language)), "language_code");
+                form.Add(new StringContent("false"), "tag_audio_events");
+            }
+            else if (!string.IsNullOrEmpty(language)) form.Add(new StringContent(Code(language)), "language");
+            var file = new ByteArrayContent(wav);
+            file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
+            form.Add(file, "file", "speech.wav");
+            if (server is not null) return server.Request(HttpMethod.Post, "api/hear", form);
+            var req = new HttpRequestMessage(HttpMethod.Post, new Uri(Api, "speech-to-text")) { Content = form };
+            req.Headers.Add("xi-api-key", Key!);
+            return req;
+        }
         var started = DateTime.UtcNow;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromSeconds(server is null ? 15 : 25));
         HttpResponseMessage res;
-        try { res = await http.SendAsync(req, timeout.Token); }
+        try { res = server is not null ? await server.SendPaid(http, Make, HttpCompletionOption.ResponseContentRead, timeout.Token) : await http.SendAsync(Make(), timeout.Token); }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new LingException(LingException.Kind.Timeout); }
         catch (HttpRequestException) { throw new LingException(LingException.Kind.Network); }
         using (res)
@@ -87,8 +110,71 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
         }
     }
 
+    /// What the server hears in one request: 16 kHz, mono, 16-bit PCM.
+    public static bool IsHearWav(byte[] wav)
+    {
+        if (wav.Length < 44 || Encoding.ASCII.GetString(wav, 0, 4) != "RIFF" || Encoding.ASCII.GetString(wav, 8, 4) != "WAVE") return false;
+        for (var at = 12; at + 8 <= wav.Length;)
+        {
+            var size = BitConverter.ToInt32(wav, at + 4);
+            if (Encoding.ASCII.GetString(wav, at, 4) == "fmt " && at + 24 <= wav.Length)
+                return BitConverter.ToInt16(wav, at + 8) == 1 && BitConverter.ToInt16(wav, at + 10) == 1
+                    && BitConverter.ToInt32(wav, at + 12) == 16000 && BitConverter.ToInt16(wav, at + 22) == 16;
+            if (size < 0) return false;
+            at += 8 + size + (size & 1);
+        }
+        return false;
+    }
+
+    /// The most the server hears in one request.
+    public const double HearMaxSeconds = 30;
+
+    /// `wav` as WAVs of at most 30 s each (itself when it fits).
+    public static List<byte[]> HearPieces(byte[] wav)
+    {
+        var pcm = LingClient.PcmFromWav(wav);
+        var max = (int)(HearMaxSeconds * 16000) * 2;
+        if (pcm.Length <= max) return [wav];
+        var pieces = new List<byte[]>();
+        for (var at = 0; at < pcm.Length; at += max)
+        {
+            var bytes = pcm.AsSpan(at, Math.Min(max, pcm.Length - at));
+            var samples = new short[bytes.Length / 2];
+            System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(bytes[..(samples.Length * 2)]).CopyTo(samples);
+            pieces.Add(Wav.Bytes(samples));
+        }
+        return pieces;
+    }
+
+    /// The most the server speaks in one request.
+    public const int SpeakMaxChars = 1000;
+
+    /// `text` in pieces of at most 1000 characters, cut after a sentence, else at a space.
+    public static List<string> SpeakPieces(string text)
+    {
+        var pieces = new List<string>();
+        var rest = text.Trim();
+        while (rest.Length > SpeakMaxChars)
+        {
+            var window = rest[..SpeakMaxChars];
+            var cut = new[] { ". ", "! ", "? ", "。", "; " }.Select(m => window.LastIndexOf(m, StringComparison.Ordinal)).Max();
+            cut = cut > SpeakMaxChars / 3 ? cut + 1 : window.LastIndexOf(' ') is var sp and > 0 ? sp : SpeakMaxChars;
+            pieces.Add(rest[..cut].Trim());
+            rest = rest[cut..].Trim();
+        }
+        if (rest.Length > 0) pieces.Add(rest);
+        return pieces;
+    }
+
     /// The voice saying `text`: 24 kHz mono 16-bit PCM, handed on in 0.1 s pieces as it arrives.
+    /// Through the server, a text over 1000 characters is spoken piece by piece.
     public async IAsyncEnumerable<byte[]> Speech(string text, [EnumeratorCancellation] CancellationToken cancel = default)
+    {
+        foreach (var piece in ViaServer ? SpeakPieces(text) : [text])
+            await foreach (var pcm in SpeechOne(piece, cancel)) yield return pcm;
+    }
+
+    async IAsyncEnumerable<byte[]> SpeechOne(string text, [EnumeratorCancellation] CancellationToken cancel)
     {
         var server = ViaServer ? Account : null;
         if (server is null && (Key is null || Voice is null)) throw new LingException(LingException.Kind.NoKey);
@@ -136,23 +222,23 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
     /// The voice request: ElevenLabs itself with the user's key, or the server's /api/speak.
     async Task<HttpResponseMessage> Send(SnartAccount? server, string text, string voiceId, CancellationToken cancel)
     {
-        HttpRequestMessage req;
         if (server is not null)
-            req = server.Request(HttpMethod.Post, "api/speak",
-                new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["text"] = text, ["voice"] = voiceId }), Encoding.UTF8, "application/json"));
-        else
         {
-            req = new HttpRequestMessage(HttpMethod.Post, new Uri(Api, $"text-to-speech/{Uri.EscapeDataString(voiceId)}/stream?output_format=pcm_24000"))
+            try
             {
-                Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["text"] = text, ["model_id"] = VoiceModel }), Encoding.UTF8, "application/json"),
-            };
-            req.Headers.Add("xi-api-key", Key!);
-        }
-        using (req)
-        {
-            try { return await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel); }
+                return await server.SendPaid(http, () => server.Request(HttpMethod.Post, "api/speak",
+                    new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["text"] = text, ["voice"] = voiceId }), Encoding.UTF8, "application/json")),
+                    HttpCompletionOption.ResponseHeadersRead, cancel);
+            }
             catch (HttpRequestException) { throw new LingException(LingException.Kind.Network); }
         }
+        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(Api, $"text-to-speech/{Uri.EscapeDataString(voiceId)}/stream?output_format=pcm_24000"))
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["text"] = text, ["model_id"] = VoiceModel }), Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Add("xi-api-key", Key!);
+        try { return await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel); }
+        catch (HttpRequestException) { throw new LingException(LingException.Kind.Network); }
     }
 
     /// Opens the connection while the user is still talking, so the voice doesn't wait on a handshake.
