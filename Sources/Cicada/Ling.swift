@@ -19,6 +19,9 @@ enum AIKey {
     /// Tests only: keep the key in this folder instead, and leave the Keychain alone, so a test
     /// run never touches the user's real key.
     static var folderOverride: URL? { didSet { cached = [:] } }
+    /// Dev builds' measurements (`CICADA_KEYS_FROM`): keys are read where they are, never written,
+    /// moved or removed.
+    static var readOnly = false
 
     private static var folder: URL {
         folderOverride ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -43,12 +46,14 @@ enum AIKey {
 
     @discardableResult
     static func save(_ key: String, _ service: String = "ling") -> Bool {
+        guard !readOnly else { debugLog("ai key: read-only here, not saved"); return false }
         let ok = write(key, service)
         cached[service] = .some(ok ? key : nil)
         return ok
     }
 
     static func remove(_ service: String = "ling") {
+        guard !readOnly else { debugLog("ai key: read-only here, not removed"); return }
         try? FileManager.default.removeItem(at: file(service))
         if service == "ling", folderOverride == nil { LegacyKeychain.delete() }
         cached[service] = .some(nil)

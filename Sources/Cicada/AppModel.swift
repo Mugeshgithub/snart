@@ -232,6 +232,12 @@ final class AppModel: ObservableObject {
     private var refinedLines: Set<String> = []
 
     init() {
+        // Dev build measurements with the owner's own keys: read in place from that app's folder, read-only.
+        if DevBuild.isDev, let from = ProcessInfo.processInfo.environment["CICADA_KEYS_FROM"], ["Snart", "Cognivex Interpreter"].contains(from) {
+            AIKey.folderOverride = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(from)
+            AIKey.readOnly = true
+            debugLog("ai key: reading the keys of \(from), read-only")
+        }
         // A meeting or speaking holds the update notification until it ends (see stop()).
         updates.busy = { [weak self] in guard let self else { return false }; return self.running || self.speak.phase != .idle }
         // Words in the Mac's audio: speech, which the room mic is silenced for (music isn't, `EchoGate`).
@@ -2537,6 +2543,28 @@ final class AppModel: ObservableObject {
             if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p[1]))
             }
+        case "liveFixture":
+            // liveFixture:<voice id>|<text>=<wav>: a test sentence spoken once, saved as 16 kHz WAV.
+            let p = arg.split(separator: "=", maxSplits: 1).map(String.init)
+            let q = p.first?.split(separator: "|", maxSplits: 1).map(String.init) ?? []
+            guard p.count == 2, q.count == 2 else { break }
+            Task { await LiveMeasure.fixture(text: q[1], voice: q[0], to: p[1]) }
+        case "liveMeasure":
+            // liveMeasure:<wav>,<me|them>,<I read>,<they speak>[,<model>][,old|new][,verbatim]=<out dir>: a recorded file
+            // through Live mode (and the current pipeline), voice into a file, never the call.
+            let p = arg.split(separator: "=", maxSplits: 1).map(String.init)
+            let q = p.first?.split(separator: ",").map(String.init) ?? []
+            guard p.count == 2, q.count >= 4 else { break }
+            let model = q.count > 4 && q[4].hasPrefix("eleven_") ? q[4] : ElevenLabs.model
+            Task {
+                await LiveMeasure.run(wav: q[0], mine: q[1] == "me", myRead: q[2], theirs: q[3], model: model, out: p[1],
+                                      style: q.contains("verbatim") ? .verbatim : .clean, old: !q.contains("new"))
+            }
+        case "liveChunk":   // liveChunk:<ms>: the size of the audio chunks Live mode sends Scribe.
+            LiveSide.chunkBytes = max(320, (Int(arg) ?? 100) * 32)
+        case "liveCleanup":
+            // liveCleanup:<json>: the speech styles on the disfluent fixtures.
+            Task { await LiveMeasure.cleanup(out: arg) }
         case "cloneRender":
             // cloneRender:<empty|recording|ready|uploading|done|failed|delete>=<png>: "Create your voice"
             // in that state, with a fake microphone (nothing is recorded or sent).
