@@ -97,6 +97,10 @@ sealed class OwnVoiceWindow
         body.Child = stack;
     }
 
+    /// Everything in the window but the reading text, with its shadow margin (measured: 675 px
+    /// in all, the text 393 of it), and a little air.
+    const double OtherHeight = 330;
+
     /// A white panel with a hairline, as the Mac's.
     static Border Panel(UIElement child) => new()
     {
@@ -107,10 +111,12 @@ sealed class OwnVoiceWindow
     IEnumerable<FrameworkElement> Record()
     {
         var phase = recording.State;
-        // All of it in sight: nobody should have to scroll while reading aloud.
+        // All of it in sight: nobody should have to scroll while reading aloud. Only on a screen
+        // too short for the whole window (720p) does the text scroll, the rest staying in view.
         var passage = Ui.Text(OwnVoiceRecording.Passage, 13, Palette.Ink);
         passage.LineHeight = 19;
-        yield return Panel(passage);
+        var room = SystemParameters.WorkArea.Height - OtherHeight;
+        yield return Panel(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = Math.Max(140, room), Content = passage, Padding = new Thickness(0, 0, 4, 0) });
         yield return phase == OwnVoiceRecording.Phase.Uploading ? Uploading() : RecordRow();
         yield return ConsentRow(phase != OwnVoiceRecording.Phase.Uploading);
     }

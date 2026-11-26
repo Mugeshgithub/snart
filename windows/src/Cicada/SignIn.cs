@@ -43,6 +43,8 @@ sealed partial class Controller
         Account.UsedUp += () => Dispatch.BeginInvoke(MinutesUsedUp);
         // Back from the browser (an hour bought, Pro started): read the minutes again.
         application.Activated += (_, _) => RefreshAccount();
+        // A meeting left open by a run that ended mid-meeting: nothing is listening now, so end it.
+        if (Account.Meeting is not null) meetingEnding = Account.EndMeeting();
     }
 
     /// Reads the plan and minutes again, at most every 30 s.
@@ -67,10 +69,11 @@ sealed partial class Controller
         return r;
     }
 
-    public async Task SignOut()
+    /// `all`: every device of the account. The meeting ends first (SnartAccount.SignOut).
+    public async Task SignOut(bool all = false)
     {
         beats.Stop();
-        await Account.SignOut();
+        await Account.SignOut(all);
         Ling.KeyChanged();
         if (Ling.HasKey) _ = Ling.Check();
         Changed();
@@ -140,13 +143,57 @@ sealed partial class Controller
         ShowNotes();
     }
 
+    /// "Delete my account": everything on the server, then signed out here; the user's own keys stay.
+    public async Task<bool> DeleteAccount()
+    {
+        beats.Stop();
+        var r = await Account.DeleteAccount();
+        if (r is SnartAccount.Result.Sent or SnartAccount.Result.SignedOut)
+        {
+            Ling.KeyChanged();
+            if (Ling.HasKey) _ = Ling.Check();
+            Changed();
+            Toast("Your Snart account is deleted", "Your voice and subscription are gone too.");
+            return true;
+        }
+        Toast("Your account wasn't deleted", r == SnartAccount.Result.Busy ? SnartAccount.Say(r) : "Try again in a moment.");
+        return false;
+    }
+
+    /// The meeting's end on its way to the server: Quit waits for it.
+    Task meetingEnding = Task.CompletedTask;
+
+    /// Interpreting started: the first check-in goes now, before any paid call.
     void MeetingStarted()
     {
         endingForMinutes = false;
         if (Account.SignedIn) beats.Start();
     }
 
-    void MeetingStopped() => beats.Stop();
+    /// Listening stopped (by hand, by itself when idle, or for quitting): the meeting ends on the
+    /// server, which gives the unused time back and lets another device start one.
+    void MeetingStopped()
+    {
+        beats.Stop();
+        meetingEnding = Account.EndMeeting();
+    }
+
+    /// Every 2 s: a meeting opened only for a paid call outside listening (a voice preview, a test
+    /// sentence) ends a minute after its last call.
+    void EndIdleMeeting()
+    {
+        if (Listen.Listening || Account.Meeting is null || !meetingEnding.IsCompleted) return;
+        if ((DateTime.UtcNow - Account.LastPaidAt).TotalSeconds < 60) return;
+        meetingEnding = Account.EndMeeting();
+    }
+
+    /// Quitting: the meeting's end gets up to 5 s to reach the server.
+    async Task EndMeetingForQuit()
+    {
+        beats.Stop();
+        if (Account.Meeting is not null) meetingEnding = Account.EndMeeting();
+        try { await meetingEnding.WaitAsync(TimeSpan.FromSeconds(5)); } catch { }
+    }
 
     /// The minutes are used up: nothing is cut. The sentence being spoken finishes, then the
     /// meeting ends as if the user had ended it, and the bubble and a notification offer more.

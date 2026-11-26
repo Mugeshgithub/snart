@@ -93,8 +93,12 @@ sealed class LiveBubble : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { renderQueued = false; Render(); });
     }
 
+    bool busyShown;
+
     void Tick()
     {
+        // The busy line goes by itself after a while: redraw when it comes or goes.
+        if (app.Account.ServiceBusy != busyShown) { busyShown = !busyShown; Render(); return; }
         var s = app.Listen.SessionId is { } id ? app.Store.Get(id) : null;
         clockText.Text = app.Listen.Listening && s is not null ? Languages.Clock((DateTimeOffset.Now - s.StartedAt).TotalSeconds) : "";
         liveDot.Visibility = app.Listen.Listening ? Visibility.Visible : Visibility.Collapsed;
@@ -161,7 +165,8 @@ sealed class LiveBubble : Window
         var lines = s?.Lines.TakeLast(3).ToList() ?? [];
         if (lines.Count == 0)
         {
-            var hint = app.Listen.Listening ? $"Listening for {Ui.TargetName(app.Settings.Theirs)}…"
+            var hint = app.Listen.Listening && app.Account.SignedIn && app.Account.MeetingElsewhere ? SnartAccount.Say(SnartAccount.Result.MeetingOpen)
+                : app.Listen.Listening ? $"Listening for {Ui.TargetName(app.Settings.Theirs)}…"
                 : app.Account.SignedIn && app.Account.OutOfMinutes ? "Your minutes for this month are used up."
                 : "Press ▶ to start listening, then start your call.";
             return Ui.Text(hint, 13, Palette.Secondary);
@@ -219,6 +224,8 @@ sealed class LiveBubble : Window
             SpeakEngine.Phase.Translating => (Icons.Wave, Palette.Live, "Translating…"),
             SpeakEngine.Phase.Speaking => (Icons.Speaker, Palette.Live, sp.Heard ?? $"Speaking {theirs}…"),
             SpeakEngine.Phase.Failed => (Icons.Warning, Palette.Danger, sp.Problem ?? "Nothing sent"),
+            // Snart's own services busy (502 upstream): one calm line, never a sign-out.
+            _ when app.Account.SignedIn && app.Account.ServiceBusy => (Icons.Warning, Palette.WarnIcon, SnartAccount.Say(SnartAccount.Result.ServiceBusy)),
             _ when !app.Settings.Speak => (Icons.Keyboard, Palette.Secondary, "Turn on speaking in Settings › Interpreting"),
             _ when app.Settings.HandsFree && app.HandsFreeOn => (Icons.Wave, Palette.Secondary, $"Hands-free: just talk, they hear {theirs}"),
             _ => (Icons.Keyboard, Palette.Secondary, $"Hold {PushToTalk.Label} to speak {theirs}"),

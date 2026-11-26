@@ -218,7 +218,7 @@ sealed partial class Controller
         // Snart: never asks Cicada's GitHub for updates (a test feed in a dev build still can).
         if (Paths.Dev && Environment.GetEnvironmentVariable("CICADA_UPDATE_FEED") is { Length: > 0 }) { checksUpdates = true; Updates.Start(); }
         var watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        watch.Tick += (_, _) => { _ = WatchEnd(); UpdateHandsFree(); };
+        watch.Tick += (_, _) => { _ = WatchEnd(); UpdateHandsFree(); EndIdleMeeting(); };
         watch.Start();
         if (AutoStart.Enabled) AutoStart.Refresh();
         // The Mac shows its main window when opened by hand; a Windows user who double-clicks the
@@ -1496,6 +1496,7 @@ sealed partial class Controller
     {
         if (Listen.Listening) await StopListening();
         else await stopping;
+        await EndMeetingForQuit();
         Store.Flush();
         hotkey?.Dispose();
         talk?.Dispose();
