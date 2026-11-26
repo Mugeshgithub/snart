@@ -330,6 +330,17 @@ final class TranslationService {
         let names = glossary()
         if !names.isEmpty { prompt += Self.namesLine(names) }
         prompt += "\nSubtitle: " + text
+        // Through Snart's server: a line too long for one request goes in pieces that fit.
+        if let budget = PromptBudget.forConfig(ling.config(), instruction: "Translate."), PromptBudget.size(prompt) > budget {
+            let room = budget - (PromptBudget.size(prompt) - PromptBudget.size(text)) - PromptBudget.slack
+            var out: [String] = []
+            for piece in SnartAudio.speakPieces(text, limit: max(200, room)) {
+                let (one, why) = await viaLing(piece, source: source, target: target, kind: kind, trace: trace)
+                guard let one else { return (nil, why) }
+                out.append(one)
+            }
+            return (out.joined(separator: " "), "")
+        }
         do {
             let priority: LingClient.Priority = kind == .speak ? .speak : kind == .file ? .notes : .translate
             let out = try await ling.chat(content: prompt, instruction: "Translate.", priority: priority,
@@ -355,8 +366,38 @@ final class TranslationService {
     /// the prompt asks for JSON instead, and "no analysis" stops the model thinking aloud first.
     /// Proposals only: `Correction.decide` picks which to take. A reply that isn't the JSON asked
     /// for is dropped like a failed one, and the next provider translates the line.
-    private func viaLingFixing(_ text: String, from: String, target: String, kind: Kind, ctx: FixContext,
-                               trace: TranslateTrace?) async -> (String?, String) {
+    func viaLingFixing(_ text: String, from: String, target: String, kind: Kind, ctx: FixContext,
+                       trace: TranslateTrace?) async -> (String?, String) {
+        let names = glossary()
+        // Through Snart's server (32,000 characters a request): context lines go first, whole; a
+        // subtitle too long on its own (a file's unbroken stretch) goes in pieces that fit.
+        var ctx = ctx
+        if let budget = PromptBudget.forConfig(ling.config(), instruction: "JSON only.") {
+            ctx = Self.fitted(ctx, budget: budget) { Self.fixingPrompt(text, from: from, target: target, ctx: $0, names: names) }
+            if PromptBudget.size(Self.fixingPrompt(text, from: from, target: target, ctx: ctx, names: names)) > budget {
+                let bare = PromptBudget.size(Self.fixingPrompt("", from: from, target: target, ctx: ctx, names: names))
+                let pieces = SnartAudio.speakPieces(text, limit: max(200, budget - bare - PromptBudget.slack))
+                debugLog("translate ling: a \(text.count)-character line sent in \(pieces.count) pieces")
+                var out: [String] = [], edits: [Correction.Edit] = []
+                for piece in pieces {
+                    let (one, why) = await fixingRequest(piece, from: from, target: target, kind: kind, ctx: ctx, names: names, trace: trace)
+                    guard let one else { return (nil, why) }
+                    out.append(one.translation)
+                    edits += one.edits
+                }
+                onFixes?(text, edits)
+                return (out.joined(separator: " "), "")
+            }
+        }
+        let (one, why) = await fixingRequest(text, from: from, target: target, kind: kind, ctx: ctx, names: names, trace: trace)
+        guard let one else { return (nil, why) }
+        // None proposed is an answer too: a second pass takes back what it no longer proposes.
+        onFixes?(text, one.edits)
+        return (one.translation, "")
+    }
+
+    /// What the service is asked for one subtitle, with its context.
+    static func fixingPrompt(_ text: String, from: String, target: String, ctx: FixContext, names: [String]) -> String {
         var prompt = """
         You translate live meeting subtitles from \(from) into \(Self.englishName(target)), and point out words the speech recognizer got wrong.
         Fixes: only words misheard as other words that sound alike, or names and terms broken into odd spellings. Never rephrase, drop filler, reorder or add anything. If unsure, leave it.
@@ -367,12 +408,32 @@ final class TranslationService {
         prompt += Self.spokenStyle(from: from, target: target)
         if let topic = ctx.topic, !topic.isEmpty { prompt += "\nMeeting: " + topic }
         if !ctx.words.isEmpty { prompt += "\nThe user's word list (spellings to use): " + ctx.words.joined(separator: "; ") }
-        let names = glossary()
         if !names.isEmpty { prompt += "\nNames the notes guessed (not confirmed): " + names.joined(separator: "; ") }
         if let summary = ctx.summary, !summary.isEmpty { prompt += "\nThe meeting so far: " + summary }
         if !ctx.recent.isEmpty { prompt += "\nLines just before:\n" + ctx.recent.joined(separator: "\n") }
         if !ctx.following.isEmpty { prompt += "\nLines just after:\n" + ctx.following.joined(separator: "\n") }
         prompt += "\nSubtitle: " + text
+        return prompt
+    }
+
+    /// The context cut until the prompt fits `budget`, whole lines at a time: the lines after go
+    /// first (farthest first), then the lines before (oldest first), the summary, the word list's end.
+    static func fitted(_ ctx: FixContext, budget: Int, prompt: (FixContext) -> String) -> FixContext {
+        var ctx = ctx
+        while PromptBudget.size(prompt(ctx)) > budget {
+            if !ctx.following.isEmpty { ctx.following.removeLast() }
+            else if !ctx.recent.isEmpty { ctx.recent.removeFirst() }
+            else if ctx.summary != nil { ctx.summary = nil }
+            else if !ctx.words.isEmpty { ctx.words.removeLast() }
+            else if ctx.topic != nil { ctx.topic = nil }
+            else { break }
+        }
+        return ctx
+    }
+
+    private func fixingRequest(_ text: String, from: String, target: String, kind: Kind, ctx: FixContext, names: [String],
+                               trace: TranslateTrace?) async -> ((translation: String, edits: [Correction.Edit])?, String) {
+        let prompt = Self.fixingPrompt(text, from: from, target: target, ctx: ctx, names: names)
         do {
             let out = try await ling.chat(content: prompt, instruction: "JSON only.", priority: kind == .file ? .notes : .translate,
                                           maxTokens: 600, timeout: kind == .file ? 20 : 6,
@@ -388,9 +449,7 @@ final class TranslationService {
             guard !parsed.translation.isEmpty, let clean = Self.cleanTranslation(parsed.translation, target: target) else {
                 return (nil, "remark")
             }
-            // None proposed is an answer too: a second pass takes back what it no longer proposes.
-            onFixes?(text, parsed.edits)
-            return (clean, "")
+            return ((clean, parsed.edits), "")
         } catch {
             debugLog("translate ling failed: \(error)")
             return (nil, (error as? LingClient.Failure).map(LingClient.name) ?? "error")
