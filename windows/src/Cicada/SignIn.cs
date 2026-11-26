@@ -148,7 +148,14 @@ sealed partial class Controller
     {
         beats.Stop();
         var r = await Account.DeleteAccount();
-        if (r is SnartAccount.Result.Sent or SnartAccount.Result.SignedOut)
+        if (r == SnartAccount.Result.SignedOut)
+        {
+            Ling.KeyChanged();
+            Changed();
+            Toast("Your account wasn't deleted.", "You're signed out. Sign in again to delete it.");
+            return false;
+        }
+        if (r == SnartAccount.Result.Sent)
         {
             Ling.KeyChanged();
             if (Ling.HasKey) _ = Ling.Check();
@@ -156,7 +163,7 @@ sealed partial class Controller
             Toast("Your Snart account is deleted", "Your voice and subscription are gone too.");
             return true;
         }
-        Toast("Your account wasn't deleted", r == SnartAccount.Result.Busy ? SnartAccount.Say(r) : "Try again in a moment.");
+        Toast("Your account wasn't deleted.", r == SnartAccount.Result.Busy ? SnartAccount.Say(r) : "Try again in a moment.");
         return false;
     }
 

@@ -32,7 +32,8 @@ public sealed class SnartAccount
     public const int LowSeconds = 10 * 60;
 
     public enum Result { Sent, SignedIn, BadEmail, DisposableEmail, TooMany, BadCode, BadDevice, SignedOut, UsedUp, Offline, Failed,
-        Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed, CloneLimit, Busy, ServiceBusy, MeetingOpen, Silent }
+        Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed, CloneLimit, Busy, ServiceBusy, MeetingOpen, Silent,
+        EmptyRecording, CloneBusy }
 
     readonly AIKey key;
     readonly Func<string?> server;
@@ -433,9 +434,10 @@ public sealed class SnartAccount
     {
         (_, "needs_pro") or (HttpStatusCode.Forbidden, _) => Result.NeedsPro,
         (_, "needs_consent") => Result.NeedsConsent,
-        (_, "bad_request") or (_, "too_large") or (HttpStatusCode.RequestEntityTooLarge, _) => Result.TooBig,
+        (_, "bad_request") => Result.EmptyRecording,
+        (_, "too_large") or (HttpStatusCode.RequestEntityTooLarge, _) => Result.TooBig,
         (_, "too_many") or (HttpStatusCode.TooManyRequests, _) => Result.CloneLimit,
-        (_, "busy") => Result.Busy,
+        (_, "busy") => Result.CloneBusy,
         (_, "upstream") => Result.ServiceBusy,
         (_, "clone_failed") or (HttpStatusCode.BadGateway, _) => Result.CloneFailed,
         (HttpStatusCode.Unauthorized, _) => Result.SignedOut,
@@ -480,13 +482,16 @@ public sealed class SnartAccount
         Result.NeedsPro => "Your own voice comes with Pro. No voice was made.",
         Result.NeedsConsent => "Tick the box first. No voice was made.",
         Result.TooShort => "Read for at least 45 s, then stop.",
-        Result.TooBig => "That recording is too large or empty. Record again. Nothing was charged.",
+        Result.TooBig => "That recording is over 4 MB. Record a shorter one. Nothing was charged.",
+        Result.EmptyRecording => "That recording is empty. Record again. Nothing was charged.",
+        Result.CloneBusy => "Your voice is already being made. Wait a moment, then look again.",
         Result.CloneFailed => "ElevenLabs couldn't make your voice this time. Nothing was charged. Try again.",
-        Result.CloneLimit => "You can make 3 voices a day. Try again tomorrow. Nothing was charged.",
+        Result.CloneLimit => "That's the most voices for today. Try again tomorrow. Nothing was charged.",
         Result.Silent => "No sound from the microphone. Check it in Settings › System › Sound.",
-        Result.Busy => "Snart is still working on your last request. Try again in a moment.",
-        Result.ServiceBusy => "Snart's service is busy, try again in a moment.",
-        Result.MeetingOpen => "Your account is in a meeting on another device. Snart starts when that one ends.",
+        // As the Mac's lines (SnartMeetings.swift, SnartAccountViews.swift).
+        Result.Busy => "It's already being deleted. Wait a moment.",
+        Result.ServiceBusy => "Snart's service is busy, try again soon.",
+        Result.MeetingOpen => "Snart is in use on another computer.",
         Result.BadDevice => "This PC can't be signed in. Try again later.",
         Result.Offline => "Can't reach Snart right now. Try again in a moment.",
         _ => "That didn't work. Try again.",

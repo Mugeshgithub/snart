@@ -447,30 +447,30 @@ sealed partial class SettingsWindow : Window
     {
         var a = app.Account;
         var info = a.Info;
-        var signOut = Ui.LinkText("Sign out", () => _ = app.SignOut());
-        signOut.Foreground = Palette.Secondary;
-        var everywhere = Ui.LinkText("Sign out on all devices", () => _ = app.SignOut(all: true));
-        everywhere.Foreground = Palette.Secondary;
         var plan = info is null ? (app.Ling.Health.Failure is not null ? "Can't reach Snart right now" : "Reading your account…")
             : info.Pro ? "Pro · 4 hours a month and your own clone" : "Free · 30 minutes a month, six voices";
         var left = info is null ? "" : a.OutOfMinutes || info.SecondsLeft <= 0 ? "No minutes left this month" : SnartAccount.Left(info.SecondsLeft) + " left this month";
         var buttons = new List<UIElement> { Ui.Button("Buy an hour", () => _ = app.Buy("hour"), height: 32) };
         if (info?.Pro != true) buttons.Add(Ui.Button("Upgrade", () => _ = app.Buy("pro"), Ui.Kind.Primary, height: 32));
-        var cards = new List<FrameworkElement> { Card(null, info?.Email ?? "Signed in", plan, Ui.Row(14, everywhere, signOut)) };
+        var cards = new List<FrameworkElement> { Card(null, info?.Email ?? "Signed in", plan, new Border()) };
         if (info is not null) cards.Add(Card(null, left, null, Ui.Row(8, [.. buttons])));
         yield return Group([.. cards]);
+        // The Mac's footer: Sign out · Sign out on all devices, and Delete my account on the right.
+        TextBlock Quiet(string label, Action act) { var t = Ui.LinkText(label, act, 12); t.Foreground = Palette.Secondary; return t; }
+        var right = Quiet("Delete my account", DeleteAccount);
+        var footer = new DockPanel { Margin = new Thickness(6, -2, 6, 0) };
+        DockPanel.SetDock(right, Dock.Right);
+        footer.Children.Add(right);
+        footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => _ = app.SignOut()), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out on all devices", () => _ = app.SignOut(all: true))));
+        yield return footer;
         var foot = Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
-        foot.Margin = new Thickness(6, 0, 0, 0);
+        foot.Margin = new Thickness(6, 4, 0, 0);
         yield return foot;
-        var delete = Ui.LinkText("Delete my account", DeleteAccount, 12);
-        delete.Foreground = Palette.Secondary;
-        delete.Margin = new Thickness(6, 10, 0, 0);
-        yield return delete;
     }
 
     void DeleteAccount()
     {
-        if (!Dialogs.Confirm(this, "Delete your Snart account?", "This deletes your Snart account, your voice and your subscription. It can't be undone.", "Delete", danger: true)) return;
+        if (!Dialogs.Confirm(this, "Delete your account?", "This deletes your Snart account, your voice and your subscription. It can't be undone.", "Delete", danger: true)) return;
         _ = app.DeleteAccount();
     }
 
