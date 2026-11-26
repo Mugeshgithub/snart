@@ -85,24 +85,37 @@ enum ElevenLabs {
     }
 
     /// Scribe through Snart's server: the same JSON back, the minutes counted there.
-    private static func transcribeViaSnart(_ wav: Data, language: String) async throws -> String {
+    /// It takes a 16 kHz mono 16-bit WAV of at most 30 s: a longer press goes as 29 s pieces.
+    static func transcribeViaSnart(_ wav: Data, language: String) async throws -> String {
         guard let token = SnartAccount.token else { throw LingClient.Failure.noKey }
-        var req = SnartAPI(token: token).hearRequest(wav: wav, language: language)
-        req.timeoutInterval = 15
-        let started = Date()
-        let (data, response) = try await URLSession.shared.data(for: req)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else {
-            debugLog("snart hear: HTTP \(status)")
-            SnartAccount.report(status: status, data: data)
-            throw status == 401 ? LingClient.Failure.invalidKey : status == 429 ? LingClient.Failure.rateLimited : LingClient.Failure.http(status)
-        }
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let text = root["text"] as? String else {
+        let pieces = SnartAudio.hearPieces(wav)
+        guard !pieces.isEmpty else {
+            debugLog("snart hear: not a 16 kHz mono 16-bit WAV, not sent")
             throw LingClient.Failure.parse
         }
-        debugLog(String(format: "snart hear: %.1f s of audio heard in %.2f s", Double(wav.count - 44) / 32_000, Date().timeIntervalSince(started)))
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let started = Date()
+        var texts: [String] = []
+        for piece in pieces {
+            var req = SnartAPI(token: token).hearRequest(wav: piece, language: language)
+            req.timeoutInterval = 15
+            let (data, response) = try await SnartPaid.data(for: req, session: session)
+            let status = response.statusCode
+            guard status == 200 else {
+                debugLog("snart hear: HTTP \(status) \(SnartAPI.failure(status: status, data: data).map { "\($0)" } ?? "")")
+                SnartAccount.report(status: status, data: data)
+                throw status == 401 ? LingClient.Failure.invalidKey : status == 429 ? LingClient.Failure.rateLimited : LingClient.Failure.http(status)
+            }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let text = root["text"] as? String else {
+                throw LingClient.Failure.parse
+            }
+            texts.append(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        debugLog(String(format: "snart hear: %.1f s of audio heard in %.2f s", SnartAudio.seconds(wav), Date().timeIntervalSince(started)))
+        return texts.filter { !$0.isEmpty }.joined(separator: " ")
     }
+
+    /// Calls to Snart's server go through this (tests swap in a stub).
+    nonisolated(unsafe) static var session: URLSession = .shared
 
     /// Opens the connection while you are still talking, so the voice's first chunk doesn't wait on a handshake.
     static func warm() {
@@ -125,48 +138,61 @@ enum ElevenLabs {
         AsyncThrowingStream { cont in
             let task = Task {
                 let snart = viaSnart
-                var req: URLRequest
+                var reqs: [URLRequest] = []
                 if snart {
-                    // The server streams the same pcm_24000 bytes, in the account's voice.
+                    // The server streams the same pcm_24000 bytes, in the account's voice, up to
+                    // 1000 characters a call: a longer text goes in pieces, one after another.
                     guard let token = SnartAccount.token else { cont.finish(throwing: LingClient.Failure.noKey); return }
-                    req = SnartAPI(token: token).speakRequest(text: text, voice: SnartAccount.voice)
+                    let voice = SnartAccount.voice
+                    reqs = SnartAudio.speakPieces(text).map { SnartAPI(token: token).speakRequest(text: $0, voice: voice) }
                 } else {
                     guard let key, let voice,
                           var url = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voice)/stream")
                     else { cont.finish(throwing: LingClient.Failure.noKey); return }
                     url.queryItems = [URLQueryItem(name: "output_format", value: "pcm_24000")]
-                    req = URLRequest(url: url.url!)
+                    var req = URLRequest(url: url.url!)
                     req.httpMethod = "POST"
                     req.setValue(key, forHTTPHeaderField: "xi-api-key")
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "model_id": model])
+                    reqs = [req]
                 }
-                req.timeoutInterval = 15
                 let started = Date()
                 do {
-                    let (bytes, response) = try await URLSession.shared.bytes(for: req)
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    guard status == 200 else {
-                        // Its error JSON says why (quota_exceeded, voice_not_found); it never carries the key.
-                        var detail = Data()
-                        for try await b in bytes { detail.append(b); if detail.count >= 300 { break } }
-                        debugLog("elevenlabs: HTTP \(status) \(String(decoding: detail, as: UTF8.self))")
-                        if snart { SnartAccount.report(status: status, data: detail) }
-                        throw status == 401 ? LingClient.Failure.invalidKey : LingClient.Failure.http(status)
-                    }
-                    // Handed on in 0.1 s pieces so playback starts with the first.
-                    var chunk = Data()
-                    chunk.reserveCapacity(4800)
                     var first: Double?
-                    for try await b in bytes {
-                        chunk.append(b)
-                        if chunk.count >= 4800 {
-                            if first == nil { first = Date().timeIntervalSince(started) }
-                            cont.yield(chunk)
-                            chunk.removeAll(keepingCapacity: true)
+                    for var req in reqs {
+                        req.timeoutInterval = 15
+                        let bytes: URLSession.AsyncBytes
+                        let status: Int
+                        var detail = Data()
+                        if snart {
+                            let reply = try await SnartPaid.bytes(for: req, session: session)
+                            (bytes, status, detail) = (reply.0, reply.1.statusCode, reply.2)
+                        } else {
+                            let (b, response) = try await URLSession.shared.bytes(for: req)
+                            bytes = b
+                            status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                            if status != 200 { for try await b in bytes { detail.append(b); if detail.count >= 300 { break } } }
                         }
+                        guard status == 200 else {
+                            // Its error JSON says why (quota_exceeded, voice_not_found); it never carries the key.
+                            debugLog("elevenlabs: HTTP \(status) \(String(decoding: detail.prefix(300), as: UTF8.self))")
+                            if snart { SnartAccount.report(status: status, data: detail) }
+                            throw status == 401 ? LingClient.Failure.invalidKey : LingClient.Failure.http(status)
+                        }
+                        // Handed on in 0.1 s pieces so playback starts with the first.
+                        var chunk = Data()
+                        chunk.reserveCapacity(4800)
+                        for try await b in bytes {
+                            chunk.append(b)
+                            if chunk.count >= 4800 {
+                                if first == nil { first = Date().timeIntervalSince(started) }
+                                cont.yield(chunk)
+                                chunk.removeAll(keepingCapacity: true)
+                            }
+                        }
+                        if !chunk.isEmpty { cont.yield(chunk) }
                     }
-                    if !chunk.isEmpty { cont.yield(chunk) }
                     debugLog(String(format: "elevenlabs: %d chars, first audio %.2f s", text.count, first ?? Date().timeIntervalSince(started)))
                     cont.finish()
                 } catch {

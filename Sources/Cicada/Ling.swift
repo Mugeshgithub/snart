@@ -1020,7 +1020,9 @@ final class LingClient: ObservableObject {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await session.data(for: req)
+            // A paid call to Snart: inside an open meeting, `no_meeting` and `slow_down` tried once more.
+            if snart, SnartPaid.isPaid(req.url) { (data, response) = try await SnartPaid.data(for: req, session: session) }
+            else { (data, response) = try await session.data(for: req) }
         } catch let e as URLError where e.code == .timedOut {
             throw Failure.timeout
         } catch {
