@@ -245,3 +245,34 @@ enum SnartAudio {
         return out
     }
 }
+
+/// Snart's server takes at most 32,000 characters and 40 messages a `translate` request; the app
+/// sends two messages, so only the characters need minding. Prompts with a transcript (notes,
+/// speaker names) are fitted under `snart`, leaving room for the instruction message.
+enum PromptBudget {
+    static let snart = 30_000
+    /// Room for what a prompt adds after its lines are counted (a closing sentence or two).
+    static let slack = 300
+
+    /// As the server counts: UTF-16 code units (JavaScript's `length`).
+    static func size(_ s: String) -> Int { s.utf16.count }
+
+    /// The budget for a prompt sent with `config`: nil for the user's own service (no limit here).
+    static func forConfig(_ config: AIConfig, instruction: String = "") -> Int? {
+        config.provider.id == .snart ? snart - size(instruction) : nil
+    }
+
+    /// Where the newest of `lines` that fit in `room` characters begin (each whole, one per line):
+    /// `lines.count` when none does.
+    static func newest(_ lines: [String], room: Int) -> Int {
+        var left = room - slack
+        var start = lines.count
+        while start > 0 {
+            let cost = size(lines[start - 1]) + 1
+            guard cost <= left else { break }
+            left -= cost
+            start -= 1
+        }
+        return start
+    }
+}

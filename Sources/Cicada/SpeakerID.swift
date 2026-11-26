@@ -492,16 +492,19 @@ final class SpeakerTagger {
 /// a suggestion the user takes or ignores, never applied by itself.
 enum SpeakerNameGuess {
     /// The transcript as Ling sees it, newest 400 lines, with speaker labels; nil when no voices are shown.
-    static func content(_ s: Session) -> String? {
+    /// `budget` (Snart's server): fewer of those lines, the oldest left out, numbered as before so
+    /// the evidence ids still point at the right line (`read`).
+    static func content(_ s: Session, budget: Int? = nil) -> String? {
         let numbers = SpeakerLabels.numbers(s)
         guard !numbers.isEmpty else { return nil }
-        let lines = s.lines.suffix(400)
-        var out = "Meeting transcript. Speakers: 你 = the user; 说话人N = one person on the other side, told apart by voice; 对方 = someone on the other side, not identified.\n"
-        for (i, l) in lines.enumerated() {
+        let lines = Array(s.lines.suffix(400))
+        let header = "Meeting transcript. Speakers: 你 = the user; 说话人N = one person on the other side, told apart by voice; 对方 = someone on the other side, not identified.\n"
+        let shown = lines.enumerated().map { i, l in
             let who = l.speaker == "me" ? "你" : numbers[l.id].map { "说话人\($0)" } ?? "对方"
-            out += "[L\(i + 1) \(TranscriptExport.clock(l.t)) \(who)] \(l.shown)\n"
+            return "[L\(i + 1) \(TranscriptExport.clock(l.t)) \(who)] \(l.shown)"
         }
-        return out
+        let start = budget.map { PromptBudget.newest(shown, room: $0 - PromptBudget.size(header)) } ?? 0
+        return header + shown[start...].map { $0 + "\n" }.joined()
     }
 
     static let instruction = """
@@ -601,7 +604,8 @@ final class SpeakerNamer: ObservableObject {
     /// `force`: the meeting just ended, so read it all once more.
     func guess(_ id: String, force: Bool = false) {
         guard ling.hasKey, !busy.contains(id), let s = store.session(id) else { return }
-        guard force || s.lines.count >= (askedAt[id] ?? -1000) + 20, let content = SpeakerNameGuess.content(s) else { return }
+        let budget = PromptBudget.forConfig(ling.config(), instruction: SpeakerNameGuess.instruction)
+        guard force || s.lines.count >= (askedAt[id] ?? -1000) + 20, let content = SpeakerNameGuess.content(s, budget: budget) else { return }
         // Everyone already has a name the user gave: nothing to ask.
         let numbers = SpeakerLabels.voiceNumbers(s)
         if numbers.keys.allSatisfy({ s.voiceNames?[String($0)] != nil }) { return }

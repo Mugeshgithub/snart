@@ -305,13 +305,17 @@ final class NotesEngine: ObservableObject {
         // the meeting until, about an hour in, it was cut off at max_tokens or fell into a loop and
         // the notes stopped updating. The final pass still rewrites everything once.
         let frozen = final || fresh ? 0 : max(0, base.topics.count - Self.editableTopics)
-        let prompt = Self.prompt(notes: base, lines: lines, from: from, language: lang, final: final, names: names, frozen: frozen, known: known)
+        // Through Snart's server: under its size limit, the oldest lines left out first.
+        let budget = PromptBudget.forConfig(ling.config(), instruction: "Update the notes. Write them in \(lang).")
+        let prompt = Self.prompt(notes: base, lines: lines, from: from, language: lang, final: final, names: names, frozen: frozen,
+                                 known: known, budget: budget)
         let started = Date()
         do {
             // The final pass sends only the transcript, with no notes in the reader's language to
             // follow: given a long English meeting the model drifts into English. Say the language
             // again where it is read last, and try once more if the reply still isn't in it.
-            var next = final ? await longFinal(lines, names: names, known: known, language: lang, startedAt: session.lines.first?.t ?? 0) : nil
+            var next = final ? await longFinal(lines, names: names, known: known, language: lang, startedAt: session.lines.first?.t ?? 0,
+                                                budget: budget) : nil
             for attempt in 1...(final || fresh ? 2 : 1) where next == nil {
                 let raw = try await ling.chat(content: prompt, instruction: "Update the notes. Write them in \(lang).",
                                               priority: .notes, json: true, maxTokens: 6000, timeout: 90, patient: final)
@@ -365,8 +369,8 @@ final class NotesEngine: ObservableObject {
     /// A long meeting's final pass: each part noted on its own, all at once, then merged into one.
     /// nil when a step fails: the caller then makes one pass over the whole transcript, as before.
     private func longFinal(_ lines: [TranscriptLine], names: [Int: String], known: Set<Int>, language lang: String,
-                           startedAt: Double) async -> MeetingNotes? {
-        let parts = Self.parts(lines)
+                           startedAt: Double, budget: Int? = nil) async -> MeetingNotes? {
+        let parts = Self.parts(lines, budget: budget)
         guard parts.count > 1 else { return nil }
         let started = Date()
         let times = lines.map(\.t)
@@ -374,7 +378,8 @@ final class NotesEngine: ObservableObject {
         await withTaskGroup(of: (Int, String?).self) { group in
             for (i, range) in parts.enumerated() {
                 let prompt = Self.prompt(notes: MeetingNotes(), lines: Array(lines.prefix(range.upperBound)), from: range.lowerBound,
-                                         language: lang, final: true, names: names, part: (i + 1, parts.count), known: known)
+                                         language: lang, final: true, names: names, part: (i + 1, parts.count), known: known,
+                                         budget: budget)
                 group.addTask { [ling] in
                     let raw = try? await ling.chat(content: prompt, instruction: "Write the notes for this part. Write them in \(lang).",
                                                    priority: .notes, json: true, maxTokens: 6000, timeout: 90)
@@ -520,9 +525,12 @@ final class NotesEngine: ObservableObject {
     static func clock(_ t: Double) -> String { TranscriptExport.clock(t) }
 
     /// `part`: in a long meeting's final pass, which part `from..<lines.count` is (1-based, of `of`).
+    /// `budget`: the most characters the prompt may have (Snart's server takes 32,000 a request):
+    /// the instructions and the current notes stay, the oldest lines go first, whole, since the
+    /// notes already sum up what came before. nil: no limit (the user's own service).
     static func prompt(notes: MeetingNotes, lines: [TranscriptLine], from: Int, language: String, final: Bool,
                        names: [Int: String] = [:], frozen: Int = 0, part: (index: Int, of: Int)? = nil,
-                       known: Set<Int> = []) -> String {
+                       known: Set<Int> = [], budget: Int? = nil) -> String {
         let numbers = TranscriptExport.voices ? SpeakerLabels.numbers(lines, known: known) : [:]
         func line(_ i: Int) -> String {
             let l = lines[i]
@@ -530,11 +538,26 @@ final class NotesEngine: ObservableObject {
             let who = l.speaker == "me" ? "你" : numbers[l.id].map { names[$0] ?? "说话人\($0)" } ?? (numbers.isEmpty ? "对方" : "未识别")
             return "[L\(i + 1) \(clock(l.t)) \(who)] \(l.shown)"
         }
+        func build(context: Int, shown: Int, trimmed: Bool) -> String {
+            prompt(notes: notes, lines: lines, from: shown, context: context, language: language, final: final,
+                   frozen: frozen, part: part, voices: !numbers.isEmpty, trimmed: trimmed, line: line)
+        }
+        let full = build(context: max(0, from - 2), shown: from, trimmed: false)
+        guard let budget, PromptBudget.size(full) > budget else { return full }
+        // What has to stay (instructions, notes), then the newest whole lines that fit after it.
+        let bare = build(context: lines.count, shown: lines.count, trimmed: true)
+        let start = from + PromptBudget.newest((from..<lines.count).map(line), room: budget - PromptBudget.size(bare))
+        debugLog("notes: \(start - from) oldest lines left out to fit Snart's limit")
+        return build(context: start, shown: start, trimmed: true)
+    }
+
+    private static func prompt(notes: MeetingNotes, lines: [TranscriptLine], from: Int, context: Int, language: String,
+                               final: Bool, frozen: Int, part: (index: Int, of: Int)?, voices: Bool, trimmed: Bool,
+                               line: (Int) -> String) -> String {
         var current = "{}"
         if !notes.isEmpty, let data = try? JSONEncoder().encode(Compact(notes, from: frozen)), let s = String(data: data, encoding: .utf8) {
             current = s
         }
-        let context = max(0, from - 2)
         let task = part.map { "that has just ended. It was long, so it is noted in parts: write the notes for part \($0.index) of \($0.of) only, from the lines below" }
             ?? (final ? "that has just ended. Rewrite them from the whole transcript" : "that is still going on. Update them with the new lines")
         var p = """
@@ -552,6 +575,10 @@ final class NotesEngine: ObservableObject {
         if context < from {
             p += "Already covered (context only):\n" + (context..<from).map(line).joined(separator: "\n") + "\n\n"
         }
+        if trimmed {
+            p += final ? "The earliest lines are left out here to keep this short; note what is below.\n\n"
+                : "Earlier lines are left out to keep this short: the current notes cover them.\n\n"
+        }
         p += "\(final ? "Transcript" : "New lines") (id, mm:ss, speaker 对方=the other side / 你=me / a name or 说话人N=one person on the other side, told apart by voice and possibly wrong / 未识别=someone on the other side not identified, text). Speech recognition makes mistakes, often in names: correct them from context, and write a public figure's name as the news spells it.\n"
         p += (from..<lines.count).map(line).joined(separator: "\n")
         // The model splits too eagerly when only told how long a topic should be: say plainly
@@ -565,7 +592,7 @@ final class NotesEngine: ObservableObject {
         } else if !final, notes.topics.isEmpty {
             p += "\n\nThese are the first lines: make one topic."
         }
-        p += "\n\n" + format(language: language, voices: !numbers.isEmpty, final: final, frozen: frozen)
+        p += "\n\n" + format(language: language, voices: voices, final: final, frozen: frozen)
         return p
     }
 
@@ -602,7 +629,25 @@ final class NotesEngine: ObservableObject {
     /// most `partMinutes`. One pass covered a 91-minute meeting but only the first hour of a 4-hour one.
     static let splitMinutes = 100.0
     static let partMinutes = 60.0
-    static func parts(_ lines: [TranscriptLine]) -> [Range<Int>] {
+    /// `budget` (Snart's server): also parts small enough that each one's transcript fits, so the
+    /// final pass leaves nothing out.
+    static func parts(_ lines: [TranscriptLine], budget: Int? = nil) -> [Range<Int>] {
+        if let budget {
+            let byTime = parts(lines)
+            let most = budget * 2 / 3
+            let total = lines.reduce(0) { $0 + PromptBudget.size($1.shown) + 24 }
+            guard total > most else { return byTime }
+            // Equal shares by characters, never more than the time split's.
+            let count = max(byTime.count, Int((Double(total) / Double(most)).rounded(.up)))
+            let share = total / count
+            var bounds = [0], run = 0
+            for (i, l) in lines.enumerated() {
+                run += PromptBudget.size(l.shown) + 24
+                if run >= share * bounds.count, i + 1 < lines.count, bounds.count < count { bounds.append(i + 1) }
+            }
+            bounds.append(lines.count)
+            return zip(bounds, bounds.dropFirst()).map { $0..<$1 }
+        }
         guard let first = lines.first?.t, let last = lines.last?.t else { return [] }
         let minutes = (last - first) / 60
         guard minutes > splitMinutes else { return [0..<lines.count] }
