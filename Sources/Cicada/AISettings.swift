@@ -24,8 +24,17 @@ struct AISettingsView: View {
 
     @State private var open: Set<String> = []
 
+    @ObservedObject private var account = SnartAccount.shared
+
+    /// The Snart account comes first. Signed in, the user's own service waits, untouched, for a sign-out.
     var body: some View {
-        if provider.id == .custom { customPage } else { servicePage }
+        VStack(alignment: .leading, spacing: 14) {
+            AccountCard(account: account)
+            if account.signedIn {
+                Text("Translation, hearing and your voice go through your Snart account. Your own keys stay saved for when you sign out.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.tertiary).fixedSize(horizontal: false, vertical: true)
+            } else if provider.id == .custom { customPage } else { servicePage }
+        }
     }
 
     private var servicePage: some View {
@@ -832,9 +841,16 @@ struct AIServiceMenu: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
 
+    @ObservedObject private var account = SnartAccount.shared
+
     static func title(_ p: AIProvider) -> String { p.id == .custom ? L("其他（兼容 OpenAI）") : p.name }
 
+    /// Signed in to Snart there is no service to pick: the account card says what is used.
     var body: some View {
+        if !account.signedIn { menu }
+    }
+
+    private var menu: some View {
         PillMenu(value: Self.title(settings.provider),
                  options: AIProvider.all.map { ($0.id.rawValue, $0.id == .ling ? "Ling" + L("（推荐）") : Self.title($0)) }) {
             guard $0 != settings.aiProvider else { return }

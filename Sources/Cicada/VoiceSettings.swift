@@ -8,6 +8,9 @@ struct VoiceSettings: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var installer: VirtualMicInstaller
+    @ObservedObject private var account = SnartAccount.shared
+    /// Signed in on Free and "Your own clone" picked: say it comes with Pro.
+    @State private var cloneAsked = false
 
     @State private var key = ""
     @State private var voice = ElevenLabs.voice ?? ""
@@ -40,9 +43,9 @@ struct VoiceSettings: View {
                         .toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Palette.brand)
                 }
             }
-            Text("ElevenLabs").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
+            Text(account.signedIn ? "Your voice" : "ElevenLabs").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
                 .padding(.top, 4)
-            SettingsCard { eleven }
+            SettingsCard { if account.signedIn { snartVoice } else { eleven } }
         }
         .sheet(isPresented: $model.speakTestShown) {
             SpeakTestView(model: model, tester: model.speakTester) {
@@ -65,6 +68,52 @@ struct VoiceSettings: View {
     private var voiceName: String {
         if ownClone { return "Your own clone" }
         return ElevenLabs.stock.first { $0.id == voice }?.name ?? "Choose a voice"
+    }
+
+    // MARK: Signed in
+
+    /// Signed in to Snart: no key, one of the six voices, or the user's clone on Pro.
+    private var snartVoice: some View {
+        // As `SnartAccount.voice` resolves it: a stock voice, the clone on Pro, else the first.
+        let picked = account.pickedVoice
+        let clone = account.plan == .pro && account.cloneVoiceId != nil && picked == account.cloneVoiceId
+        let name = ElevenLabs.stock.first { $0.id == picked }?.name ?? ElevenLabs.stock[0].name
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Circle().fill(Palette.ok).frame(width: 7, height: 7)
+                Text(clone ? L("对方听到你自己的声音") : "They hear you as \(name.components(separatedBy: " · ")[0])")
+                    .font(.system(size: 13)).foregroundStyle(Palette.ink)
+                Spacer()
+                SoftButton(model.previewing == ElevenLabs.id ? L("播放中…") : L("试听")) {
+                    model.previewVoice(ElevenLabs.id, language: model.theirCode)
+                }
+                .disabled(model.previewing != nil)
+            }
+            HStack(spacing: 10) {
+                Text("Voice").font(.system(size: 12)).foregroundStyle(Palette.secondary).frame(width: 64, alignment: .leading)
+                PillMenu(value: clone || cloneAsked ? "Your own clone" : name,
+                         options: ElevenLabs.stock.map { ($0.id, $0.name) } + [(Self.clone, account.plan == .pro ? "Your own clone" : "Your own clone · Pro")]) { id in
+                    if id == Self.clone {
+                        if account.plan == .pro, let c = account.cloneVoiceId { account.pickedVoice = c; cloneAsked = false } else { cloneAsked = true }
+                    } else {
+                        account.pickedVoice = id
+                        cloneAsked = false
+                    }
+                    model.setVoiceEverywhere(ElevenLabs.id, also: model.theirCode)
+                }
+                Spacer()
+            }
+            if cloneAsked && !clone {
+                HStack(spacing: 10) {
+                    Text(account.plan == .pro ? "No clone on your account yet." : "Your own clone comes with Pro, €12 a month.")
+                        .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
+                    Spacer()
+                    if account.plan == .free { SoftButton("Upgrade", dark: true) { account.checkout(.pro) } }
+                }
+            }
+        }
+        .font(.system(size: 13))
+        .padding(16)
     }
 
     private var eleven: some View {

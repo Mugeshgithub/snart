@@ -111,6 +111,7 @@ struct LiveView: View {
     @ObservedObject var store: SessionStore
     @ObservedObject var settings: AppSettings
     @ObservedObject var notes: NotesEngine
+    @ObservedObject var account = SnartAccount.shared
     var close: () -> Void = {}
     /// The drop shows the conversation or the meeting's notes.
     @State private var showNotes = false
@@ -122,6 +123,7 @@ struct LiveView: View {
             header
             if settings.speakEnabled, let strip = micStrip { strip }
             if let at = model.misheardAt, Date().timeIntervalSince(at) < 20 { misheardStrip }
+            if let notice = model.accountNotice { accountStrip(notice) }
             if showNotes { notesView } else if model.running { transcript } else { idle }
             footer
         }
@@ -137,16 +139,22 @@ struct LiveView: View {
             BrandMark(size: 16)
             direction
             Spacer(minLength: 4)
+            // Under 10 minutes left on the account, the time left takes the clock's place.
+            let low = MinutesLeftPill.shows(signedIn: account.signedIn, secondsLeft: account.secondsLeft)
             if model.running {
                 HStack(spacing: 4) {
                     Circle().fill(Palette.accent).frame(width: 6, height: 6)
-                    if let start = session?.startedAt {
+                    if low {
+                        MinutesLeftPill(account: account)
+                    } else if let start = session?.startedAt {
                         TimelineView(.periodic(from: .now, by: 1)) { ctx in
                             Text(verbatim: TranscriptExport.clock(max(0, ctx.date.timeIntervalSince(start))))
                                 .font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.secondary)
                         }
                     }
                 }
+            } else if low {
+                MinutesLeftPill(account: account)
             }
             iconButton(showNotes ? "bubble.left.and.text.bubble.right" : "list.bullet.rectangle",
                        help: showNotes ? "Back to the conversation" : "Meeting notes") {
@@ -383,6 +391,26 @@ struct LiveView: View {
             try? await Task.sleep(for: .seconds(20))
             model.misheardAt = nil
         }
+    }
+
+    /// The account stopped the meeting: what happened and the one thing to do, calm, dismissable.
+    private func accountStrip(_ notice: AccountNotice) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "clock").font(.system(size: 10)).foregroundStyle(Palette.tertiary)
+            Text(verbatim: notice.text).font(.system(size: 10.5)).foregroundStyle(Palette.ink).lineLimit(1)
+            Spacer(minLength: 4)
+            Button { model.accountAction(notice) } label: {
+                Text(verbatim: notice.action).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Palette.brand)
+            }
+            .buttonStyle(.plain).fixedSize()
+            Button { model.accountNotice = nil } label: {
+                Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Palette.tertiary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.85), lineWidth: 0.6))
     }
 
     private func strip(icon: String, color: Color, fill: Color, text: String) -> some View {

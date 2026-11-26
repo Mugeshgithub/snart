@@ -11,6 +11,7 @@ struct SetupView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var ling: LingClient
     @ObservedObject var installer: VirtualMicInstaller
+    @ObservedObject var account = SnartAccount.shared
     let close: () -> Void
     let finish: () -> Void
 
@@ -165,7 +166,51 @@ struct SetupView: View {
         }
     }
 
-    private var keys: some View {
+    /// Signing in is the way in; the user's own keys are a click away, as they always were.
+    @ViewBuilder private var keys: some View {
+        if model.setupOwnKeys && !account.signedIn { ownKeys } else { signIn }
+    }
+
+    private var signIn: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            heading("Sign in", "Translation, hearing and a voice for you, with no keys to set up.")
+            card {
+                if account.signedIn {
+                    row("person.crop.circle", account.email ?? "Signed in", accountLine) { ok }
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label { Text(verbatim: "Sign in (free 30 min a month)") } icon: { Image(systemName: "person.crop.circle") }
+                            .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
+                        SnartSignIn(account: account, hint: "We email you a 6-digit code. Nothing to install.") { title, disabled, action in
+                            AnyView(secondary(title, action: action).disabled(disabled).opacity(disabled ? 0.5 : 1))
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+            .font(.system(size: 12))
+            if !account.signedIn {
+                link("Use my own keys") { model.setupOwnKeys = true }
+            }
+        }
+    }
+
+    private var accountLine: String {
+        let plan = account.plan == .pro ? "Pro" : "Free"
+        guard let m = account.minutesLeft else { return plan }
+        return "\(plan) · \(m) min left this month"
+    }
+
+    private func link(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title).font(.system(size: 12)).foregroundStyle(Palette.secondary).underline()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.leading, 4)
+    }
+
+    private var ownKeys: some View {
         VStack(alignment: .leading, spacing: 14) {
             heading("Your keys", "Stored only on this Mac. You can add them later in Settings.")
             card {
@@ -220,6 +265,7 @@ struct SetupView: View {
                 .padding(14)
             }
             .font(.system(size: 12))
+            link("Sign in instead") { model.setupOwnKeys = false }
         }
     }
 
