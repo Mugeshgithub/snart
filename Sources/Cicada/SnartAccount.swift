@@ -76,6 +76,7 @@ struct SnartMe: Equatable {
 struct SnartAPI {
     enum Failure: Error, Equatable {
         case signedOut, outOfMinutes(plan: String?), badEmail, disposableEmail, tooMany, badCode, badDevice, voiceNeedsPro
+        case needsPro, needsConsent, badRequest, cloneFailed
         case http(Int), network, parse
     }
 
@@ -115,6 +116,24 @@ struct SnartAPI {
         return req
     }
 
+    /// The user's own voice from a recording (Pro): the audio and their consent. One per account;
+    /// a new one replaces the old.
+    func cloneRequest(audio: Data, filename: String = "voice.m4a", type: String = "audio/mp4",
+                      boundary: String = "snart-" + UUID().uuidString) -> URLRequest {
+        var req = request("POST", "clone", timeout: 120)
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        var body = Data()
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\nyes\r\n".utf8))
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(type)\r\n\r\n".utf8))
+        body.append(audio)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+        req.httpBody = body
+        return req
+    }
+
+    /// Erases the clone at ElevenLabs and on the account.
+    func deleteCloneRequest() -> URLRequest { request("DELETE", "clone") }
+
     /// The voice for `text`: raw 24 kHz mono 16-bit PCM, streamed.
     func speakRequest(text: String, voice: String) -> URLRequest {
         request("POST", "speak", json: ["text": text, "voice": voice])
@@ -129,6 +148,10 @@ struct SnartAPI {
         case (401, _): return .signedOut
         case (402, _): return .outOfMinutes(plan: root?["plan"] as? String)
         case (403, "voice_needs_pro"): return .voiceNeedsPro
+        case (403, "needs_pro"): return .needsPro
+        case (400, "needs_consent"): return .needsConsent
+        case (400, "bad_request"): return .badRequest
+        case (502, "clone_failed"): return .cloneFailed
         case (429, _): return .tooMany
         case (400, "bad_email"): return .badEmail
         case (400, "disposable_email"): return .disposableEmail
@@ -165,6 +188,16 @@ struct SnartAPI {
     }
 
     func signOut() async { _ = try? await send(signOutRequest()) }
+
+    /// The new clone's voice id.
+    func clone(audio: Data, filename: String, type: String) async throws -> String {
+        let data = try await send(cloneRequest(audio: audio, filename: filename, type: type))
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let id = root["cloneVoiceId"] as? String, !id.isEmpty else { throw Failure.parse }
+        return id
+    }
+
+    func deleteClone() async throws { _ = try await send(deleteCloneRequest()) }
 
     /// Seconds left after this check-in.
     func beat(meeting: UUID) async throws -> Int {
@@ -353,7 +386,54 @@ final class SnartAccount: ObservableObject {
         d.set(me.plan.rawValue, forKey: "snartPlan")
         if let c = me.cloneVoiceId { d.set(c, forKey: "snartClone") } else { d.removeObject(forKey: "snartClone") }
         if me.secondsLeft > 0, outOfMinutes { outOfMinutes = false }
+        // Pro ended, or the clone is gone: the room hears a stock voice, never a voice the server refuses.
+        if !ElevenLabs.isStock(pickedVoice), !(me.plan == .pro && pickedVoice == me.cloneVoiceId) {
+            pickedVoice = ElevenLabs.stock[0].id
+        }
     }
+
+    // MARK: Your own voice
+
+    /// Uploads the recording (Pro), then reads the account again and speaks with the new clone.
+    /// nil when the voice is ready.
+    func createClone(audio: Data, filename: String = "voice.m4a", type: String = "audio/mp4") async -> SnartAPI.Failure? {
+        guard audio.count <= Self.maxCloneBytes else { return .badRequest }
+        do {
+            let id = try await api.clone(audio: audio, filename: filename, type: type)
+            debugLog("snart: voice clone made")
+            cloneVoiceId = id
+            UserDefaults.standard.set(id, forKey: "snartClone")
+            await refresh()
+            // Chosen by itself: that is why they recorded it.
+            if plan == .pro, cloneVoiceId == id { pickedVoice = id }
+            return nil
+        } catch let failure as SnartAPI.Failure {
+            observe(failure)
+            return failure
+        } catch {
+            return .network
+        }
+    }
+
+    /// Deletes the clone at ElevenLabs and on the account; a stock voice speaks from now on.
+    func deleteClone() async -> SnartAPI.Failure? {
+        do {
+            try await api.deleteClone()
+            debugLog("snart: voice clone deleted")
+            cloneVoiceId = nil
+            UserDefaults.standard.removeObject(forKey: "snartClone")
+            if !ElevenLabs.isStock(pickedVoice) { pickedVoice = ElevenLabs.stock[0].id }
+            return nil
+        } catch let failure as SnartAPI.Failure {
+            observe(failure)
+            return failure
+        } catch {
+            return .network
+        }
+    }
+
+    /// The server takes at most 10 MB.
+    static let maxCloneBytes = 10 * 1024 * 1024
 
     // MARK: Meetings
 
@@ -406,7 +486,7 @@ final class SnartAccount: ObservableObject {
 
     // MARK: Debug
 
-    /// `snartSim:<free|pro>[=<seconds>]`, `snartSim:out`, `snartSim:off`.
+    /// `snartSim:<free|pro|pro-new>[=<seconds>]`, `snartSim:out`, `snartSim:off`.
     func simulate(_ arg: String) {
         let p = arg.split(separator: "=").map(String.init)
         switch p.first ?? "" {
@@ -424,7 +504,8 @@ final class SnartAccount: ObservableObject {
         case let kind:
             simulated = true
             email = "you@example.com"
-            plan = kind == "pro" ? .pro : .free
+            // `pro` has a clone, `pro-new` none yet.
+            plan = kind.hasPrefix("pro") ? .pro : .free
             secondsLeft = Int(p.count > 1 ? p[1] : "") ?? 1800
             cloneVoiceId = kind == "pro" ? "simulated-clone" : nil
             outOfMinutes = false
