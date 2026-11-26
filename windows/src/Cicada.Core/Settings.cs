@@ -84,6 +84,9 @@ public sealed class AppSettings
     [JsonPropertyName("elevenVoice")] public string ElevenVoice { get; set; } = "";
     /// Snart's server for sign-in mode; empty is api.snart.cognivexai.eu (a test server overrides it).
     [JsonPropertyName("accountServer")] public string AccountServer { get; set; } = "";
+    /// The last own voice Snart's server made for this account: chosen automatically, and replaced
+    /// by a stock voice when the plan no longer covers it (SnartAccount.SettledVoice).
+    [JsonPropertyName("accountCloneVoice")] public string AccountCloneVoice { get; set; } = "";
     /// The voice for each language the room hears ("en" → "ming:US_Emma", or "system").
     [JsonPropertyName("speakVoices")] public Dictionary<string, string> SpeakVoices { get; set; } = [];
     /// The one-time "知了还在听" notice after the panel is first collapsed while listening.

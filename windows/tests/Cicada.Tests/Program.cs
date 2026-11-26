@@ -4304,4 +4304,128 @@ static class Tests
         Check(info.Pro && info.CloneVoiceId == "c1" && info.Voices["x"] == "Alice", "me parsed");
         Equal(null, SnartAccount.ParseMe("{\"error\":\"signed_out\"}"), "not an account");
     }
+
+    // MARK: Snart own voice
+
+    /// A microphone that hands back `seconds` of quiet samples; never a real device.
+    sealed class FakeMic(double seconds, string? error = null) : IMicRecorder
+    {
+        public bool Started, Stopped;
+        public void Start() => Started = true;
+        public short[] Stop() { Stopped = true; return new short[(int)(seconds * 16000)]; }
+        public float Level => 0.3f;
+        public string? Error => error;
+    }
+
+    public static void OwnVoiceRecordingKeepsToTheLengthRules()
+    {
+        var t = new DateTime(2026, 1, 1);
+        var short_ = new OwnVoiceRecording(() => new FakeMic(30), () => t);
+        Check(short_.Start(), "recording");
+        Equal(OwnVoiceRecording.Phase.Recording, short_.State, "recording");
+        t = t.AddSeconds(30);
+        Check(!short_.Tick(), "not at 3 min yet");
+        short_.Stop();
+        Equal(30.0, short_.Seconds, "30 s");
+        Check(!short_.LongEnough && !short_.CanUpload(true), "under 45 s: no upload");
+        Check(short_.Problem!.Contains("45"), "says how long");
+
+        t = new DateTime(2026, 1, 1);
+        var mic = new FakeMic(200);
+        var long_ = new OwnVoiceRecording(() => mic, () => t);
+        long_.Start();
+        t = t.AddSeconds(OwnVoiceRecording.MaxSeconds);
+        Check(long_.Tick(), "stops by itself at 3 min");
+        Check(mic.Stopped, "the mic is closed");
+        Equal(180.0, long_.Seconds, "never more than 3 min");
+        Equal(44 + 180 * 16000 * 2, long_.Wav!.Length, "a 16 kHz WAV, cut at 3 min");
+        Check(long_.CanUpload(true) && !long_.CanUpload(false), "long enough: upload once the box is ticked");
+        Check(long_.Wav.Length < SnartAccount.CloneMaxBytes, "3 min fits the server's 10 MB");
+
+        var none = new OwnVoiceRecording(() => null);
+        Check(!none.Start() && none.Problem!.Contains("microphone"), "no microphone");
+        var denied = new OwnVoiceRecording(() => new FakeMic(60, "denied"));
+        Check(!denied.Start() && denied.Problem!.Contains("Privacy"), "mic refused");
+        long_.Discard();
+        Check(long_.Wav is null && long_.State == OwnVoiceRecording.Phase.Idle, "re-record drops it");
+    }
+
+    public static async Task OwnVoiceUploadsWithConsentThenIsChosen()
+    {
+        string? clone = "c-new";
+        HttpResponseMessage Delete() { clone = null; return Answer(HttpStatusCode.OK, "{\"ok\":true}"); }
+        var server = new SnartServer((route, body) => route switch
+        {
+            "POST /api/clone" => Answer(HttpStatusCode.OK, "{\"cloneVoiceId\":\"c-new\"}"),
+            "DELETE /api/clone" => Delete(),
+            "GET /api/me" => Answer(HttpStatusCode.OK, MeFree.Replace("\"free\"", "\"pro\"").Replace("\"cloneVoiceId\":null", clone is null ? "\"cloneVoiceId\":null" : $"\"cloneVoiceId\":\"{clone}\"")),
+            _ => Answer(HttpStatusCode.NotFound, "{}"),
+        });
+        var account = Account(server, "tok-v");
+        await account.Refresh();
+        var t = new DateTime(2026, 1, 1);
+        var rec = new OwnVoiceRecording(() => new FakeMic(60), () => t);
+        rec.Start(); t = t.AddSeconds(60); rec.Tick(); rec.Stop();
+
+        var before = server.Seen.Count;
+        Equal(SnartAccount.Result.NeedsConsent, (await rec.Upload(account, consent: false)).Result, "no consent: nothing sent");
+        Equal(before, server.Seen.Count, "not a single request");
+
+        var (result, id) = await rec.Upload(account, consent: true);
+        Equal((SnartAccount.Result.Created, "c-new"), (result, id), "made");
+        Equal(OwnVoiceRecording.Phase.Done, rec.State, "done");
+        Check(rec.Wav is null, "uploaded: the recording isn't kept, not even in memory");
+        var up = server.Seen.Single(x => x.Path == "/api/clone");
+        Equal(("POST", "tok-v", account.Device), (up.Method, up.Token, up.Device), "token and device");
+        Check(up.Body.Contains("name=\"consent\"") && up.Body.Contains("\r\n\r\nyes\r\n"), "consent: yes: " + up.Body[..200]);
+        Check(up.Body.Contains("name=\"file\"") && up.Body.Contains("filename=\"voice.wav\"") && up.Body.Contains("audio/wav") && up.Body.Contains("RIFF"), "the WAV as file");
+        Check(!File.Exists(rec.LastTempFile!), "the temp WAV is deleted after upload");
+        Equal("c-new", account.Info!.CloneVoiceId, "the account read again");
+        Equal("c-new", account.VoiceFor("c-new"), "Pro: the clone speaks");
+
+        // Chosen automatically; kept while Pro has it; back to a stock voice when it isn't.
+        Equal(null, SnartAccount.SettledVoice("c-new", "c-new", account.Info), "Pro with this clone: keep it");
+        Equal("Xb7hH8MSUJpSbSDYk0k2", SnartAccount.SettledVoice("c-new", "c-new", account.Info with { Plan = "free" }), "free again: Alice");
+        Equal("Xb7hH8MSUJpSbSDYk0k2", SnartAccount.SettledVoice("c-new", "c-new", account.Info with { CloneVoiceId = null }), "deleted: Alice");
+        Equal(null, SnartAccount.SettledVoice("EXAVITQu4vr4xnSDxMaL", "c-new", account.Info with { Plan = "free" }), "a stock choice stays");
+        Equal(null, SnartAccount.SettledVoice("my-elevenlabs-clone", "c-new", account.Info with { Plan = "free" }), "a clone of the user's own ElevenLabs account stays");
+        Equal(null, SnartAccount.SettledVoice("c-new", "c-new", null), "account not read: leave it");
+
+        Check(await account.DeleteClone(), "deleted");
+        var del = server.Seen.Last(x => x.Path == "/api/clone");
+        Equal(("DELETE", "tok-v"), (del.Method, del.Token), "delete route with the token");
+        Equal(null, account.Info!.CloneVoiceId, "gone from the account");
+        Check(!account.Info.HasClone, "nothing saved");
+    }
+
+    public static async Task OwnVoiceRefusalsAreSaidCalmly()
+    {
+        var answer = Answer(HttpStatusCode.Forbidden, "{\"error\":\"needs_pro\"}");
+        var server = new SnartServer((route, _) => route == "POST /api/clone" ? answer : Answer(HttpStatusCode.OK, MeFree));
+        var account = Account(server, "tok-e");
+        var file = Path.Combine(Path.GetTempPath(), "snart-test-voice.wav");
+        File.WriteAllBytes(file, Wav.Bytes(new short[16000]));
+        Equal(SnartAccount.Result.NeedsPro, (await account.CreateClone(file, true)).Result, "403 needs_pro");
+        answer = Answer(HttpStatusCode.BadRequest, "{\"error\":\"needs_consent\"}");
+        Equal(SnartAccount.Result.NeedsConsent, (await account.CreateClone(file, true)).Result, "400 needs_consent");
+        answer = Answer(HttpStatusCode.BadRequest, "{\"error\":\"bad_request\"}");
+        Equal(SnartAccount.Result.TooBig, (await account.CreateClone(file, true)).Result, "400 bad_request: too big");
+        answer = Answer(HttpStatusCode.BadGateway, "{\"error\":\"clone_failed\"}");
+        Equal(SnartAccount.Result.CloneFailed, (await account.CreateClone(file, true)).Result, "502 clone_failed");
+        File.WriteAllBytes(file, new byte[SnartAccount.CloneMaxBytes + 1]);
+        var sent = server.Seen.Count;
+        Equal(SnartAccount.Result.TooBig, (await account.CreateClone(file, true)).Result, "over 10 MB: refused here");
+        Equal(sent, server.Seen.Count, "and never sent");
+        File.Delete(file);
+        foreach (var r in new[] { SnartAccount.Result.NeedsPro, SnartAccount.Result.TooBig, SnartAccount.Result.CloneFailed, SnartAccount.Result.NeedsConsent })
+            Check(SnartAccount.Say(r).Length is > 0 and < 100, "a short line for " + r);
+        Check(OwnVoiceRecording.Passage.Split(' ', '\n').Count(w => w.Length > 0) is > 130 and < 230, "a passage of 60 to 90 seconds");
+        Check(OwnVoiceRecording.Passage.StartsWith("Hi, it's me.") && OwnVoiceRecording.Passage.EndsWith("That's the end of my reading."), "the Mac's reading");
+
+        // hasClone on every plan (cloneVoiceId is Pro's): Free can still see and delete a saved voice.
+        var free = SnartAccount.ParseMe("{\"email\":\"a@b.eu\",\"plan\":\"free\",\"secondsLeft\":10,\"cloneVoiceId\":null,\"hasClone\":true}")!;
+        Check(free.HasClone && free.CloneVoiceId is null && !free.Pro, "free with a saved voice");
+        Check(!SnartAccount.ParseMe(MeFree)!.HasClone, "none saved");
+        Check(SnartAccount.ParseMe("{\"email\":\"a@b.eu\",\"plan\":\"pro\",\"cloneVoiceId\":\"c\"}")!.HasClone, "an older server: cloneVoiceId implies it");
+    }
 }

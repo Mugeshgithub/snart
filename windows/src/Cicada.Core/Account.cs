@@ -8,7 +8,9 @@ using System.Text.Json.Nodes;
 namespace Cicada;
 
 /// What the server says about the signed-in user (GET /api/me).
-public sealed record AccountInfo(string Email, string Plan, int SecondsLeft, IReadOnlyDictionary<string, string> Voices, string? CloneVoiceId)
+/// `HasClone`: a voice of the user's own is saved, on any plan (CloneVoiceId is Pro's only): Free can
+/// still delete it.
+public sealed record AccountInfo(string Email, string Plan, int SecondsLeft, IReadOnlyDictionary<string, string> Voices, string? CloneVoiceId, bool HasClone = false)
 {
     public bool Pro => Plan == "pro";
 }
@@ -29,7 +31,8 @@ public sealed class SnartAccount
     /// The bubble's "12 min left" shows under this.
     public const int LowSeconds = 10 * 60;
 
-    public enum Result { Sent, SignedIn, BadEmail, DisposableEmail, TooMany, BadCode, BadDevice, SignedOut, UsedUp, Offline, Failed }
+    public enum Result { Sent, SignedIn, BadEmail, DisposableEmail, TooMany, BadCode, BadDevice, SignedOut, UsedUp, Offline, Failed,
+        Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed }
 
     readonly AIKey key;
     readonly Func<string?> server;
@@ -218,6 +221,72 @@ public sealed class SnartAccount
         return ElevenLabsClient.Stock[0].Id;
     }
 
+    // MARK: Your own voice
+
+    /// The most the server takes for a clone recording.
+    public const long CloneMaxBytes = 10 * 1024 * 1024;
+
+    /// Makes the user's own voice (Pro) from a recording file. `consent` is the ticked box; without
+    /// it nothing is sent. On success the account is read again, so Info.CloneVoiceId is the new voice.
+    public async Task<(Result Result, string? VoiceId)> CreateClone(string audioFile, bool consent, CancellationToken cancel = default)
+    {
+        if (!consent) return (Result.NeedsConsent, null);
+        byte[] audio;
+        try { audio = await File.ReadAllBytesAsync(audioFile, cancel); }
+        catch (IOException) { return (Result.Failed, null); }
+        if (audio.Length > CloneMaxBytes) return (Result.TooBig, null);
+        var (status, body) = await Send(() =>
+        {
+            var form = new MultipartFormDataContent("snart-" + Guid.NewGuid().ToString("N"));
+            var file = new ByteArrayContent(audio);
+            file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
+            // Quoted names, as browsers send them: some multipart parsers miss bare ones.
+            form.Add(file, "\"file\"", "\"voice.wav\"");
+            form.Add(new StringContent("yes"), "\"consent\"");
+            return Request(HttpMethod.Post, "api/clone", form);
+        }, cancel, timeout: 120);
+        if (status == 0) return (Result.Offline, null);
+        if (status != HttpStatusCode.OK) return (CloneRefused(status, body), null);
+        if (Str(Parse(body)?["cloneVoiceId"]) is not { Length: > 0 } id) return (Result.CloneFailed, null);
+        Log.Debug("account: own voice created");
+        await Refresh(cancel);
+        if (Info is { } info && info.CloneVoiceId != id) { Info = info with { CloneVoiceId = id, HasClone = true }; Changed?.Invoke(); }
+        return (Result.Created, id);
+    }
+
+    /// Deletes the user's own voice at ElevenLabs and on the account.
+    public async Task<bool> DeleteClone(CancellationToken cancel = default)
+    {
+        var (status, _) = await Send(() => Request(HttpMethod.Delete, "api/clone"), cancel);
+        if (status != HttpStatusCode.OK) return false;
+        Log.Debug("account: own voice deleted");
+        if (Info is { } info) { Info = info with { CloneVoiceId = null, HasClone = false }; Changed?.Invoke(); }
+        await Refresh(cancel);
+        return true;
+    }
+
+    static Result CloneRefused(HttpStatusCode status, string body) => (status, ErrorCode(body)) switch
+    {
+        (_, "needs_pro") or (HttpStatusCode.Forbidden, _) => Result.NeedsPro,
+        (_, "needs_consent") => Result.NeedsConsent,
+        (_, "bad_request") or (HttpStatusCode.RequestEntityTooLarge, _) => Result.TooBig,
+        (_, "clone_failed") or (HttpStatusCode.BadGateway, _) => Result.CloneFailed,
+        (HttpStatusCode.Unauthorized, _) => Result.SignedOut,
+        (HttpStatusCode.PaymentRequired, _) => Result.UsedUp,
+        _ => Result.Failed,
+    };
+
+    /// What the voice setting should become now, or null to leave it. The account's own voice,
+    /// once it is the choice (`knownClone` is the last one the server gave), falls back to Alice
+    /// when the plan is no longer Pro or the voice is gone. Anything else (a stock voice, a clone
+    /// id of the user's own ElevenLabs account) is left alone.
+    public static string? SettledVoice(string chosen, string knownClone, AccountInfo? info)
+    {
+        chosen = chosen.Trim();
+        if (info is null || chosen.Length == 0 || chosen != knownClone) return null;
+        return info.Pro && info.CloneVoiceId == chosen ? null : ElevenLabsClient.Stock[0].Id;
+    }
+
     // MARK: Words
 
     /// "12 min", "3 h 05 min", "under a minute".
@@ -239,6 +308,13 @@ public sealed class SnartAccount
         Result.DisposableEmail => "Please use an email you keep.",
         Result.TooMany => "Too many tries. Wait a few minutes.",
         Result.BadCode => "That code didn't work. Check it, or send a new one.",
+        // The clone's lines, as the Mac's CloneUpload.say: nothing made, nothing charged.
+        Result.Created => "Your own voice is ready.",
+        Result.NeedsPro => "Your own voice comes with Pro. No voice was made.",
+        Result.NeedsConsent => "Tick the box first. No voice was made.",
+        Result.TooShort => "Read for at least 45 s, then stop.",
+        Result.TooBig => "That recording is too large or empty. Record again. Nothing was charged.",
+        Result.CloneFailed => "ElevenLabs couldn't make your voice this time. Nothing was charged. Try again.",
         Result.BadDevice => "This PC can't be signed in. Try again later.",
         Result.Offline => "Can't reach Snart right now. Try again in a moment.",
         _ => "That didn't work. Try again.",
@@ -262,11 +338,11 @@ public sealed class SnartAccount
     public static string? ErrorCode(string body) => Str(Parse(body)?["error"]);
 
     /// The request's status and body; status 0 when the server couldn't be reached.
-    async Task<(HttpStatusCode status, string body)> Send(Func<HttpRequestMessage> make, CancellationToken cancel, bool observe = true)
+    async Task<(HttpStatusCode status, string body)> Send(Func<HttpRequestMessage> make, CancellationToken cancel, bool observe = true, double timeout = 15)
     {
         using var req = make();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        cts.CancelAfter(TimeSpan.FromSeconds(15));
+        cts.CancelAfter(TimeSpan.FromSeconds(timeout));
         try
         {
             using var res = await http.SendAsync(req, cts.Token);
@@ -287,7 +363,9 @@ public sealed class SnartAccount
             foreach (var (id, name) in vs)
                 if (Str(name) is { } n) voices[id] = n;
         var left = o["secondsLeft"] is JsonValue v && v.TryGetValue<double>(out var s) ? (int)s : 0;
-        return new AccountInfo(email, Str(o["plan"]) == "pro" ? "pro" : "free", left, voices, Str(o["cloneVoiceId"]));
+        var clone = Str(o["cloneVoiceId"]);
+        var has = o["hasClone"] is JsonValue h && h.TryGetValue<bool>(out var b) ? b : clone is not null;
+        return new AccountInfo(email, Str(o["plan"]) == "pro" ? "pro" : "free", left, voices, clone, has || clone is not null);
     }
 
     static JsonNode? Parse(string json)
