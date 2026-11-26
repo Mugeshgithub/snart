@@ -30,7 +30,11 @@ final class CloneUpload: ObservableObject {
         switch failure {
         case .needsPro: "Your own voice comes with Pro. No voice was made."
         case .needsConsent: "Tick the box first. No voice was made."
-        case .badRequest: "That recording is too large or empty. Record again. Nothing was charged."
+        case .badRequest: "That recording is empty. Record again. Nothing was charged."
+        case .tooLarge: "That recording is over 4 MB. Record a shorter one. Nothing was charged."
+        case .tooMany: "That's the most voices for today. Try again tomorrow. Nothing was charged."
+        case .busy: "Your voice is already being made. Wait a moment, then look again."
+        case .upstream, .serviceFailed: "ElevenLabs couldn't make your voice this time. Nothing was charged. Try again."
         case .cloneFailed: "ElevenLabs couldn't make your voice this time. Nothing was charged. Try again."
         case .network: "Can't reach Snart. No voice was made, nothing was charged."
         default: "That didn't work. No voice was made, nothing was charged."

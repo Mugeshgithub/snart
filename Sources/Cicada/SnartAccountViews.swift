@@ -5,6 +5,7 @@ import SwiftUI
 struct AccountCard: View {
     @ObservedObject var account: SnartAccount
     @State private var signingIn = false
+    @State private var deleteAccount = false
 
     var body: some View {
         SettingsCard {
@@ -41,16 +42,27 @@ struct AccountCard: View {
                     SoftButton("Buy an hour") { account.checkout(.hour) }
                 }
             }
-            HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(account.plan == .free ? "Pro is €12 a month: 4 hours and your own voice. Extra hours €3."
                                            : "4 hours a month and your own voice. Extra hours €3.")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(1)
-                Spacer(minLength: 8)
-                Button("Sign out") { account.signOut() }
-                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                // Quiet text buttons: leaving is always possible, never the loud choice.
+                HStack(spacing: 6) {
+                    footerButton("Sign out") { account.signOut() }
+                    Text(verbatim: "·").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
+                    footerButton("Sign out on all devices") { account.signOut(everywhere: true) }
+                    Spacer(minLength: 8)
+                    footerButton("Delete my account", quiet: true) { deleteAccount = true }
+                }
             }
-            .padding(.horizontal, 16).frame(minHeight: 36)
+            .padding(.horizontal, 16).padding(.vertical, 10)
         }
+        .sheet(isPresented: $deleteAccount) { DeleteAccountView(account: account) { deleteAccount = false } }
+    }
+
+    private func footerButton(_ title: String, quiet: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(quiet ? Palette.tertiary : Palette.secondary)
     }
 
     /// "Free · 24 min left this month".
@@ -82,6 +94,56 @@ struct MinutesLeftPill: View {
                 .background(Capsule().fill(Color.white.opacity(0.55)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.6))
                 .help("Minutes left on your Snart plan this month")
+        }
+    }
+}
+
+/// "Delete my account": the account, its voice and its subscription, gone for good; then signed out here.
+struct DeleteAccountView: View {
+    @ObservedObject var account: SnartAccount
+    let close: () -> Void
+    @State private var busy = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(verbatim: "Delete your account?").font(.system(size: 18, weight: .bold))
+            Text(verbatim: "This deletes your Snart account, your voice and your subscription. It can't be undone.")
+                .font(.system(size: 12.5)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Text(verbatim: problem ?? "").font(.system(size: 11.5)).foregroundStyle(Palette.warn).lineLimit(2)
+                Spacer(minLength: 8)
+                Button("Cancel") { close() }
+                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    .keyboardShortcut(.cancelAction)
+                Button {
+                    busy = true
+                    problem = nil
+                    Task {
+                        let failure = await account.deleteAccount()
+                        busy = false
+                        if let failure { problem = Self.say(failure) } else { close() }
+                    }
+                } label: {
+                    Text(verbatim: busy ? "Deleting…" : "Delete my account").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 12).frame(height: 28)
+                        .background(Capsule().fill(Palette.warn))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+            }
+        }
+        .padding(24)
+        .frame(width: 420, alignment: .leading)
+        .foregroundStyle(Palette.ink)
+    }
+
+    static func say(_ failure: SnartAPI.Failure) -> String {
+        switch failure {
+        case .busy: "It's already being deleted. Wait a moment."
+        case .signedOut: "You're signed out. Sign in again to delete it."
+        default: "Your account wasn't deleted. Try again in a moment."
         }
     }
 }
