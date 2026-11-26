@@ -173,6 +173,17 @@ final class AppModel: ObservableObject {
     lazy var notesWindow = NotesWindowController(model: self)
     /// The one window this build shows: live lines, start and stop, the talk key (`LiveWindow.swift`).
     lazy var liveWindow = LiveWindowController(model: self)
+    /// The Snart account: signed in, calls go through its server (`SnartAccount.swift`, `AccountMeeting.swift`).
+    let account = SnartAccount.shared
+    /// The meeting's check-ins with the server while signed in.
+    var meter = MeetingMeter()
+    var meterTask: Task<Void, Never>?
+    /// Why a meeting stopped by itself for the account, one calm line in the bubble.
+    @Published var accountNotice: AccountNotice?
+    /// Waiting for the sentence being said or spoken to end before the account's stop.
+    var accountStopping = false
+    /// Setup's keys step shows the user's own keys instead of signing in.
+    @Published var setupOwnKeys = !SnartAccount.routes && (AIKey.read(AIProvider.Kind.openrouter.rawValue) != nil || AIKey.read(AIProvider.Kind.anthropic.rawValue) != nil || AIKey.read("elevenlabs") != nil)
     private var warmedAt = Date.distantPast
     /// The line being heard, before it is final.
     @Published private(set) var draft = LiveDraft()
@@ -331,7 +342,7 @@ final class AppModel: ObservableObject {
         translator.onHealth = { [weak self] in self?.translationHealth = $0 }
         translator.proxyHint = { await ProxyProbe.hint() }
 
-        ling.config = { [weak self] in self?.settings.aiConfig ?? AIConfig(provider: .ling, base: AIProvider.ling.base, textModel: "Ling-3.1-flash") }
+        ling.config = { [weak self] in self?.aiConfig ?? AIConfig(provider: .ling, base: AIProvider.ling.base, textModel: "Ling-3.1-flash") }
         listen.translator = translator
         roomListen.translator = translator
         roomListen.voiceMic = voiceMic
@@ -378,6 +389,7 @@ final class AppModel: ObservableObject {
         listen.translationOff = { [weak self] in self?.subtitles == "original" }
         roomListen.translationOff = { [weak self] in self?.subtitles == "original" }
         applyAIService()
+        wireAccount()
 
         installer.speakThrough = { [weak self] text, lang, device in
             await self?.speak.speak(text, language: lang, device: device)
@@ -538,6 +550,11 @@ final class AppModel: ObservableObject {
         // Listening starts by itself at launch: never with the microphone open. 会议室 is chosen
         // for the meeting at hand, not kept for the next login.
         if settings.hearsRoom { settings.listenSource = "system" }
+        // Dev build with CICADA_LAUNCH_QUIET=1: screenshots and renders without hearing or opening anything.
+        if DevBuild.isDev, ProcessInfo.processInfo.environment["CICADA_LAUNCH_QUIET"] == "1" {
+            debugLog("launch: quiet, not listening")
+            return
+        }
         start()
         if settings.speakEnabled { enableSpeaking(true) }
     }
@@ -769,6 +786,8 @@ final class AppModel: ObservableObject {
     /// listening began. Starting by itself (launch, a meeting app's call) waits for the first words.
     func start(byUser: Bool = false) {
         guard !listen.isRunning else { return }
+        // Out of minutes: say so in the bubble instead of starting a meeting that stops at once.
+        guard !accountBlocksStart(byUser: byUser) else { return }
         // Starting by hand means the meeting is here now: open the room microphone too, when the
         // user turned on 开始听时打开麦克风 (设置 › 通用). Launch still stays silent.
         micAutoOpened = false
@@ -827,6 +846,7 @@ final class AppModel: ObservableObject {
 
     /// `endedAt`: when a meeting that ends by itself really ended (see `autoEnd`).
     func stop(endedAt: Date? = nil) {
+        meter.end()
         autoEnded = false
         endWatch = nil
         setEnding(nil)
@@ -1333,7 +1353,7 @@ final class AppModel: ObservableObject {
 
     /// Settings changed the AI service, its address or a model: voices follow, the key is checked again.
     func applyAIService() {
-        let c = settings.aiConfig
+        let c = aiConfig
         switch c.provider.id {
         case .ling: VoiceCatalog.service = .ming
         default:
@@ -2486,11 +2506,35 @@ final class AppModel: ObservableObject {
             liveWindow.setCapturable(arg != "off")
             debugLog("live window number=\(liveWindow.windowNumber ?? 0)")
         case "liveRender":
-            // liveRender:<png>: the live window, which screen capture can't see (sharingType none).
-            let r = ImageRenderer(content: LiveView(model: self, store: store, settings: settings, notes: notes).frame(width: 380, height: 460))
+            // liveRender:<png>[,<width>,<height>]: the live window, which screen capture can't see (sharingType none).
+            let lp = arg.split(separator: ",").map(String.init)
+            let r = ImageRenderer(content: LiveView(model: self, store: store, settings: settings, notes: notes)
+                .frame(width: CGFloat(Double(lp.count > 1 ? lp[1] : "") ?? 380), height: CGFloat(Double(lp.count > 2 ? lp[2] : "") ?? 460)))
             r.scale = 2
             if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
-                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: lp[0]))
+            }
+        case "snartSim":
+            // snartSim:<free|pro>[=<seconds>] | out | off: the account's UI as if signed in, in memory only.
+            account.simulate(arg)
+            if arg == "off" { accountNotice = nil }
+        case "snartNotice":
+            // snartNotice:<free|pro|signedOut|off>: the bubble's account line, without stopping anything.
+            accountNotice = arg == "free" ? .outOfMinutes(.free) : arg == "pro" ? .outOfMinutes(.pro) : arg == "signedOut" ? .signedOut : nil
+        case "snartState":
+            debugLog("snart: routes=\(SnartAccount.routes) simulated=\(account.simulated) plan=\(account.plan) left=\(account.secondsLeft.map(String.init) ?? "?") out=\(account.outOfMinutes) meeting=\(meter.meeting != nil) server=\(SnartServer.api.absoluteString)")
+        case "setupRender":
+            // setupRender:<step 1-6>[,own]=<png>: the setup window's step; `own` shows the own-keys view.
+            let p = arg.split(separator: "=", maxSplits: 1).map(String.init)
+            guard p.count == 2 else { break }
+            let q = p[0].split(separator: ",").map(String.init)
+            onboardingStep = Int(q.first ?? "") ?? 1
+            setupOwnKeys = q.contains("own")
+            let r = ImageRenderer(content: SetupView(model: self, settings: settings, ling: ling, installer: installer, close: {}, finish: {})
+                .background(Color(red: 0.86, green: 0.89, blue: 0.94)))
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p[1]))
             }
         case "peopleShow":
             // 设置 › 通用 › 人员库 in a window of its own, for `screencapture -l` (winall): a sheet a
