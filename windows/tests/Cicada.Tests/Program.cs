@@ -4055,4 +4055,253 @@ static class Tests
         Equal(0f, HandsFreeDetector.Rms([]), "empty block");
         Check(Math.Abs(HandsFreeDetector.Rms([16384, -16384]) - 0.5f) < 1e-4, "RMS of half scale");
     }
+
+    // MARK: Snart sign-in
+
+    /// Snart's server: records each request (method, path, token, device, body) and answers by route.
+    sealed class SnartServer(Func<string, string, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public readonly List<(string Method, string Path, string? Token, string? Device, string Body)> Seen = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken cancel)
+        {
+            var body = r.Content is null ? "" : await r.Content.ReadAsStringAsync(cancel);
+            var path = r.RequestUri!.AbsolutePath;
+            var device = r.Headers.TryGetValues("X-Snart-Device", out var d) ? d.Single() : null;
+            lock (Seen) Seen.Add((r.Method.Method, path, r.Headers.Authorization?.Parameter, device, body));
+            return respond(r.Method.Method + " " + path, body);
+        }
+    }
+
+    static HttpResponseMessage Answer(HttpStatusCode status, string json) => new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    const string MeFree = "{\"email\":\"a@b.eu\",\"plan\":\"free\",\"secondsLeft\":1500,\"voices\":{\"Xb7hH8MSUJpSbSDYk0k2\":\"Alice\"},\"cloneVoiceId\":null}";
+
+    /// A fresh account against `server`, signed out; `token` signs it in without the code dance.
+    static SnartAccount Account(SnartServer server, string? token = null)
+    {
+        var key = new AIKey(new PlainProtector());
+        key.Remove(SnartAccount.TokenName);
+        if (token is not null) key.Save(token, SnartAccount.TokenName);
+        return new SnartAccount(key, () => "https://snart.test", () => "4c4c4544-0042-3510-8051-b4c04f4e3732", server);
+    }
+
+    public static void SnartDeviceIsTheHashOfTheMachineGuid()
+    {
+        Equal("be107fb626fe43dccb71694cb37b367f3e4875b876288c748e4af5aa342e75e8", SnartAccount.DeviceHash("4c4c4544-0042-3510-8051-b4c04f4e3732"), "sha256 of snart-device:<guid>");
+        Check(Regex.IsMatch(SnartAccount.DeviceHash(""), "^[0-9a-f]{64}$"), "64 lowercase hex");
+        Equal("https://api.snart.cognivexai.eu/", new SnartAccount(new AIKey(new PlainProtector())).Base.ToString(), "the default server");
+        Equal("http://localhost:8787/", new SnartAccount(new AIKey(new PlainProtector()), () => "localhost:8787").Base.ToString(), "a test server from settings");
+        Equal("https://api.snart.cognivexai.eu/", new SnartAccount(new AIKey(new PlainProtector()), () => "http://evil.example").Base.ToString(), "never plain http to the internet");
+    }
+
+    public static void StockVoicesAreTheMacsSix()
+    {
+        Equal("Xb7hH8MSUJpSbSDYk0k2,EXAVITQu4vr4xnSDxMaL,XrExE9yKIg1WjnnlVkGX,nPczCjzI2devNBz1zQrb,onwK4e9ZLuTAKqWW03F9,TX3LPaxmHKxFdv7VOQHJ",
+            string.Join(",", ElevenLabsClient.Stock.Select(v => v.Id)), "ids, as ElevenLabs.swift");
+        Equal("Alice · female,Sarah · female,Matilda · female,Brian · male,Daniel · male,Liam · male",
+            string.Join(",", ElevenLabsClient.Stock.Select(v => v.Name)), "names");
+        Check(ElevenLabsClient.IsStock(" onwK4e9ZLuTAKqWW03F9 ") && !ElevenLabsClient.IsStock("myClone123") && !ElevenLabsClient.IsStock(null), "stock or a clone");
+        Equal("Daniel", ElevenLabsClient.StockName("onwK4e9ZLuTAKqWW03F9"), "short name");
+        Equal(null, ElevenLabsClient.StockName("myClone123"), "a clone has no stock name");
+
+        var account = Account(new SnartServer((_, _) => Answer(HttpStatusCode.OK, "{}")));
+        Equal("EXAVITQu4vr4xnSDxMaL", account.VoiceFor("EXAVITQu4vr4xnSDxMaL"), "a stock voice as chosen");
+        Equal("Xb7hH8MSUJpSbSDYk0k2", account.VoiceFor("myClone123"), "free (or unknown): a clone falls back to Alice");
+        Equal("Xb7hH8MSUJpSbSDYk0k2", account.VoiceFor(""), "nothing chosen: Alice");
+    }
+
+    public static async Task SnartSignInBuildsEachRequest()
+    {
+        var server = new SnartServer((route, body) => route switch
+        {
+            "POST /api/auth/start" when body.Contains("bad@") => Answer(HttpStatusCode.BadRequest, "{\"error\":\"bad_email\"}"),
+            "POST /api/auth/start" when body.Contains("temp@") => Answer(HttpStatusCode.BadRequest, "{\"error\":\"disposable_email\"}"),
+            "POST /api/auth/start" when body.Contains("busy@") => Answer(HttpStatusCode.TooManyRequests, "{\"error\":\"too_many\"}"),
+            "POST /api/auth/start" => Answer(HttpStatusCode.OK, "{\"ok\":true}"),
+            "POST /api/auth/verify" when body.Contains("\"000000\"") => Answer(HttpStatusCode.BadRequest, "{\"error\":\"bad_code\"}"),
+            "POST /api/auth/verify" => Answer(HttpStatusCode.OK, "{\"token\":\"tok-123\"}"),
+            "GET /api/me" => Answer(HttpStatusCode.OK, MeFree),
+            "DELETE /api/me" => Answer(HttpStatusCode.OK, "{}"),
+            "POST /api/meeting/beat" => Answer(HttpStatusCode.OK, "{\"secondsLeft\":1470}"),
+            "POST /api/billing/checkout" => Answer(HttpStatusCode.OK, "{\"url\":\"https://checkout.example/s/1\"}"),
+            _ => Answer(HttpStatusCode.NotFound, "{}"),
+        });
+        var account = Account(server);
+        var device = SnartAccount.DeviceHash("4c4c4544-0042-3510-8051-b4c04f4e3732");
+        Equal(SnartAccount.Result.Sent, await account.Start(" a@b.eu "), "code sent");
+        var start = server.Seen.Last();
+        Equal(("POST", "/api/auth/start", (string?)null, device), (start.Method, start.Path, start.Token, start.Device), "start: no token yet, the device");
+        Equal("a@b.eu", JsonNode.Parse(start.Body)!["email"]!.GetValue<string>(), "the email, trimmed");
+        Equal(SnartAccount.Result.BadEmail, await account.Start("bad@x"), "bad email");
+        Equal(SnartAccount.Result.DisposableEmail, await account.Start("temp@x"), "disposable");
+        Equal(SnartAccount.Result.TooMany, await account.Start("busy@x"), "too many");
+
+        Equal(SnartAccount.Result.BadCode, await account.Verify("a@b.eu", "000 000"), "a wrong code");
+        Check(!account.SignedIn, "still signed out");
+        Equal(SnartAccount.Result.SignedIn, await account.Verify("a@b.eu", "123 456"), "the right code");
+        var verify = server.Seen.Single(x => x.Path == "/api/auth/verify" && x.Body.Contains("123456"));
+        Equal("a@b.eu", JsonNode.Parse(verify.Body)!["email"]!.GetValue<string>(), "verify: the email");
+        Check(account.SignedIn && account.Token == "tok-123", "the token is kept");
+        Check(File.Exists(Paths.KeyFile(SnartAccount.TokenName)), "in its own key file");
+        var me = server.Seen.Last();
+        Equal(("GET", "/api/me", "tok-123", device), (me.Method, me.Path, me.Token, me.Device), "me with the token and device");
+        Equal(("a@b.eu", "free", 1500), (account.Info!.Email, account.Info.Plan, account.Info.SecondsLeft), "the account read");
+        Equal("Free · 25 min left this month", SnartAccount.PlanLine(account.Info), "the plan line");
+
+        var meeting = Guid.NewGuid();
+        Equal(SnartAccount.Result.Sent, await account.Beat(meeting), "a beat");
+        var beat = server.Seen.Last();
+        Equal(("POST", "/api/meeting/beat", "tok-123"), (beat.Method, beat.Path, beat.Token), "beat route");
+        Equal(meeting.ToString(), JsonNode.Parse(beat.Body)!["meeting"]!.GetValue<string>(), "the meeting's uuid");
+        Equal(1470, account.Info.SecondsLeft, "minutes left from the beat");
+
+        Equal("https://checkout.example/s/1", await account.Checkout("hour"), "checkout url");
+        Equal("hour", JsonNode.Parse(server.Seen.Last().Body)!["item"]!.GetValue<string>(), "what is bought");
+
+        await account.SignOut();
+        Equal(("DELETE", "/api/me", "tok-123"), (server.Seen.Last().Method, server.Seen.Last().Path, server.Seen.Last().Token), "sign out tells the server");
+        Check(!account.SignedIn && account.Info is null && !File.Exists(Paths.KeyFile(SnartAccount.TokenName)), "and forgets the token here");
+    }
+
+    public static async Task SignedInRoutesTranslateHearAndSpeak()
+    {
+        var server = new SnartServer((route, body) => route switch
+        {
+            "POST /api/translate" => Reply("Hello"),
+            "POST /api/hear" => Answer(HttpStatusCode.OK, "{\"text\":\"Bonjour\"}"),
+            "POST /api/speak" when body.Contains("myClone") => Answer(HttpStatusCode.Forbidden, "{\"error\":\"voice_needs_pro\"}"),
+            "POST /api/speak" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[9600]) },
+            "GET /api/me" => Answer(HttpStatusCode.OK, MeFree.Replace("\"free\"", "\"pro\"")),
+            _ => Answer(HttpStatusCode.NotFound, "{}"),
+        });
+        var account = Account(server, "tok-9");
+        var own = new AIKey(new PlainProtector());
+        own.Save("sk-own-0000000000");
+        var ling = new LingClient(own, server, () => new AppSettings().AIConfig()) { Account = account };
+        Equal("snart", ling.Config.Provider.Id, "signed in: Snart's server");
+        Equal("tok-9", ling.CurrentKey(), "the session token is the key");
+        Equal("Hello", await ling.Chat("Translate into English.", "Bonjour", Priority.Translate), "translated");
+        var t = server.Seen.Last();
+        Equal(("POST", "/api/translate", "tok-9", account.Device), (t.Method, t.Path, t.Token, t.Device), "translate route and headers");
+        var chat = JsonNode.Parse(t.Body)!;
+        Equal("anthropic/claude-haiku-5.5", chat["model"]!.GetValue<string>(), "an OpenRouter-style body");
+        Equal("system", chat["messages"]![0]!["role"]!.GetValue<string>(), "the same messages");
+        Equal(false, chat["reasoning"]!["enabled"]!.GetValue<bool>(), "no thinking, as on OpenRouter");
+
+        var eleven = new ElevenLabsClient(() => null, () => "EXAVITQu4vr4xnSDxMaL", server) { Account = account };
+        Check(eleven.CanHear && eleven.CanSpeak, "no ElevenLabs key needed");
+        Equal("Bonjour", await eleven.Transcribe(Wav.Bytes(new short[16000]), "fr-FR"), "heard through the server");
+        var hear = server.Seen.Last();
+        Equal(("/api/hear", "tok-9"), (hear.Path, hear.Token), "hear route");
+        Check(hear.Body.Contains("name=language") && hear.Body.Contains("\r\n\r\nfr\r\n") && hear.Body.Contains("name=file") && !hear.Body.Contains("model_id"), "file and language only: " + hear.Body[..160]);
+
+        var bytes = 0;
+        await foreach (var pcm in eleven.Speech("Bonjour")) bytes += pcm.Length;
+        Equal(9600, bytes, "raw PCM streamed back");
+        var speak = JsonNode.Parse(server.Seen.Last().Body)!;
+        Equal(("Bonjour", "EXAVITQu4vr4xnSDxMaL"), (speak["text"]!.GetValue<string>(), speak["voice"]!.GetValue<string>()), "text and the chosen voice");
+
+        // A Pro account's clone the server refuses: the sentence still goes out, in Alice's voice.
+        await account.Refresh();
+        var clone = new ElevenLabsClient(() => null, () => "myClone", server) { Account = account };
+        bytes = 0;
+        await foreach (var pcm in clone.Speech("Salut")) bytes += pcm.Length;
+        Equal(9600, bytes, "spoken anyway");
+        Equal("Xb7hH8MSUJpSbSDYk0k2", JsonNode.Parse(server.Seen.Last().Body)!["voice"]!.GetValue<string>(), "with a stock voice");
+
+        // Signed out, the user's own keys exactly as before.
+        await account.SignOut();
+        Equal("openrouter", ling.Config.Provider.Id, "back to the user's service");
+        Equal("sk-own-0000000000", ling.CurrentKey(), "and its key");
+        Check(!new ElevenLabsClient(() => null, () => "v", server) { Account = account }.CanHear, "no ElevenLabs key: can't hear");
+    }
+
+    public static async Task ServerRefusalsSignOutOrEndTheMinutes()
+    {
+        var status = HttpStatusCode.Unauthorized;
+        var server = new SnartServer((route, _) => route == "POST /api/translate" || route == "POST /api/speak"
+            ? Answer(status, status == HttpStatusCode.Unauthorized ? "{\"error\":\"signed_out\"}" : "{\"error\":\"out_of_minutes\",\"plan\":\"free\"}")
+            : Answer(HttpStatusCode.OK, MeFree));
+        var account = Account(server, "tok-1");
+        int signedOut = 0, usedUp = 0;
+        account.SignedOutByServer += () => signedOut++;
+        account.UsedUp += () => usedUp++;
+        var own = new AIKey(new PlainProtector());
+        own.Save("sk-own-0000000000");
+        var ling = new LingClient(own, server, () => new AppSettings().AIConfig()) { Account = account };
+
+        LingException? failed = null;
+        try { await ling.Chat("Translate.", "Bonjour", Priority.Translate); } catch (LingException e) { failed = e; }
+        Equal(LingException.Kind.NoKey, failed?.Failure, "401: not a bad key of the user's");
+        Check(!account.SignedIn && signedOut == 1, "signed out here too");
+        Equal("sk-own-0000000000", ling.CurrentKey(), "the user's own key takes over");
+        Check(ling.KeyState != KeyState.Invalid, "and isn't marked as refused");
+
+        account = Account(server, "tok-2");
+        account.UsedUp += () => usedUp++;
+        await account.Refresh();
+        status = HttpStatusCode.PaymentRequired;
+        var eleven = new ElevenLabsClient(() => null, () => null, server) { Account = account };
+        failed = null;
+        try { await foreach (var _ in eleven.Speech("Bonjour")) { } } catch (LingException e) { failed = e; }
+        Equal(402, failed?.Status, "402 fails the sentence");
+        Check(account.OutOfMinutes && account.SignedIn && usedUp == 1, "minutes used up, still signed in");
+        Equal(0, account.Info!.SecondsLeft, "none left");
+        Equal("Free · No minutes left this month", SnartAccount.PlanLine(account.Info), "said calmly");
+    }
+
+    /// Delays return at once and are counted; `hold` makes the next one wait until released.
+    sealed class BeatClock : GateClock
+    {
+        public readonly List<double> Waits = [];
+        public TaskCompletionSource? Hold;
+        public override Task Delay(TimeSpan wait) { lock (Waits) Waits.Add(wait.TotalSeconds); return Hold?.Task ?? Task.CompletedTask; }
+    }
+
+    public static async Task MeetingBeatsEveryThirtySeconds()
+    {
+        var beats = 0;
+        var server = new SnartServer((route, _) => route == "POST /api/meeting/beat"
+            ? (++beats >= 3 ? Answer(HttpStatusCode.PaymentRequired, "{\"error\":\"out_of_minutes\",\"plan\":\"free\"}") : Answer(HttpStatusCode.OK, "{\"secondsLeft\":60}"))
+            : Answer(HttpStatusCode.OK, MeFree));
+        var account = Account(server, "tok-b");
+        var clock = new BeatClock();
+        var meetings = new MeetingBeats(account, clock);
+        var ended = 0;
+        meetings.UsedUp += () => ended++;
+        meetings.Start();
+        var first = meetings.Meeting;
+        await meetings.Running.WaitAsync(TimeSpan.FromSeconds(5));
+        Equal(3, beats, "one at the start, then each 30 s, until 402");
+        Equal("30,30", string.Join(",", clock.Waits), "30 s apart");
+        Equal(1, ended, "used up once");
+        var ids = server.Seen.Where(x => x.Path == "/api/meeting/beat").Select(x => JsonNode.Parse(x.Body)!["meeting"]!.GetValue<string>()).Distinct().ToList();
+        Equal(first.ToString(), ids.Single(), "one uuid for the meeting");
+
+        beats = -100;
+        clock.Hold = new TaskCompletionSource();
+        meetings.Start();
+        Check(meetings.Meeting != first, "a new meeting, a new uuid");
+        await Task.Delay(50);
+        meetings.Stop();
+        await meetings.Running.WaitAsync(TimeSpan.FromSeconds(5));
+        Equal(-99, beats, "stopping ends the check-ins");
+
+        // Offline beats don't end the meeting; signed out, none are sent.
+        await account.SignOut();
+        meetings.Start();
+        Equal(null, meetings.Meeting, "no meeting check-ins without an account");
+    }
+
+    public static void AccountWordsAreShort()
+    {
+        Equal("12 min", SnartAccount.Left(12 * 60 + 30), "minutes");
+        Equal("3 h 05 min", SnartAccount.Left(3 * 3600 + 5 * 60), "hours");
+        Equal("4 h", SnartAccount.Left(4 * 3600), "whole hours");
+        Equal("under a minute", SnartAccount.Left(40), "under a minute");
+        Check(Enum.GetValues<SnartAccount.Result>().All(r => !SnartAccount.Say(r).Contains('\u2014')), "no em dashes");
+        var info = SnartAccount.ParseMe("{\"email\":\"a@b.eu\",\"plan\":\"pro\",\"secondsLeft\":14400,\"voices\":{\"x\":\"Alice\"},\"cloneVoiceId\":\"c1\"}")!;
+        Check(info.Pro && info.CloneVoiceId == "c1" && info.Voices["x"] == "Alice", "me parsed");
+        Equal(null, SnartAccount.ParseMe("{\"error\":\"signed_out\"}"), "not an account");
+    }
 }

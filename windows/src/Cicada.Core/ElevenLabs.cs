@@ -21,25 +21,49 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
 
     readonly HttpClient http = handler is null ? new HttpClient() : new HttpClient(handler);
 
+    /// Ready-made ElevenLabs voices that speak every language (ElevenLabs.swift › stock): the free
+    /// plan's choice, and a voice for anyone without a clone. Anything else in the setting is the
+    /// user's own clone.
+    public static readonly (string Id, string Name)[] Stock =
+    [
+        ("Xb7hH8MSUJpSbSDYk0k2", "Alice · female"), ("EXAVITQu4vr4xnSDxMaL", "Sarah · female"),
+        ("XrExE9yKIg1WjnnlVkGX", "Matilda · female"), ("nPczCjzI2devNBz1zQrb", "Brian · male"),
+        ("onwK4e9ZLuTAKqWW03F9", "Daniel · male"), ("TX3LPaxmHKxFdv7VOQHJ", "Liam · male"),
+    ];
+    public static bool IsStock(string? voice) => Stock.Any(s => s.Id == voice?.Trim());
+    /// "Alice", or null for a clone.
+    public static string? StockName(string? voice) => Stock.FirstOrDefault(s => s.Id == voice?.Trim()).Name?.Split(" · ")[0];
+
+    /// Signed in: Scribe and the voice go through Snart's server, no ElevenLabs key needed.
+    public SnartAccount? Account { get; set; }
+    bool ViaServer => Account is { SignedIn: true };
+
     public string? Key => string.IsNullOrWhiteSpace(key()) ? null : key()!.Trim();
     public string? Voice => string.IsNullOrWhiteSpace(voice()) ? null : voice()!.Trim();
-    public bool CanHear => Key is not null;
-    public bool CanSpeak => Key is not null && Voice is not null;
+    public bool CanHear => ViaServer || Key is not null;
+    public bool CanSpeak => ViaServer || Key is not null && Voice is not null;
 
     /// The text of a 16 kHz mono WAV. `language` (ISO 639-1, "ta") pins what Scribe listens for:
     /// the pair is chosen, and a pinned language keeps a short or accented stretch from flipping.
     public async Task<string> Transcribe(byte[] wav, string? language, CancellationToken cancel = default)
     {
-        if (Key is not { } key) throw new LingException(LingException.Kind.NoKey);
+        var server = ViaServer ? Account : null;
+        if (server is null && Key is null) throw new LingException(LingException.Kind.NoKey);
         using var form = new MultipartFormDataContent("snart-" + Guid.NewGuid().ToString("N"));
-        form.Add(new StringContent(HearModel), "model_id");
-        if (!string.IsNullOrEmpty(language)) form.Add(new StringContent(Code(language)), "language_code");
-        form.Add(new StringContent("false"), "tag_audio_events");
+        // The server takes the file and the language; it picks the model itself.
+        if (server is null)
+        {
+            form.Add(new StringContent(HearModel), "model_id");
+            if (!string.IsNullOrEmpty(language)) form.Add(new StringContent(Code(language)), "language_code");
+            form.Add(new StringContent("false"), "tag_audio_events");
+        }
+        else if (!string.IsNullOrEmpty(language)) form.Add(new StringContent(Code(language)), "language");
         var file = new ByteArrayContent(wav);
         file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
         form.Add(file, "file", "speech.wav");
-        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(Api, "speech-to-text")) { Content = form };
-        req.Headers.Add("xi-api-key", key);
+        using var req = server is not null ? server.Request(HttpMethod.Post, "api/hear", form)
+            : new HttpRequestMessage(HttpMethod.Post, new Uri(Api, "speech-to-text")) { Content = form };
+        if (server is null) req.Headers.Add("xi-api-key", Key!);
         var started = DateTime.UtcNow;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
@@ -54,7 +78,8 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
             {
                 // Its error JSON says why (quota_exceeded, voice_not_found); it never carries the key.
                 Log.Debug($"elevenlabs stt: HTTP {(int)res.StatusCode} {Clip(body)}");
-                throw Failure(res.StatusCode);
+                if (server is not null) server.Observe(res.StatusCode);
+                throw Failure(res.StatusCode, server is not null);
             }
             var text = ParseText(body) ?? throw new LingException(LingException.Kind.Parse);
             Log.Debug($"elevenlabs stt: {Math.Max(0, wav.Length - 44) / 32000.0:F1} s of audio heard in {(DateTime.UtcNow - started).TotalSeconds:F2} s");
@@ -65,23 +90,29 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
     /// The voice saying `text`: 24 kHz mono 16-bit PCM, handed on in 0.1 s pieces as it arrives.
     public async IAsyncEnumerable<byte[]> Speech(string text, [EnumeratorCancellation] CancellationToken cancel = default)
     {
-        if (Key is not { } key || Voice is not { } v) throw new LingException(LingException.Kind.NoKey);
-        var body = JsonSerializer.Serialize(new Dictionary<string, string> { ["text"] = text, ["model_id"] = VoiceModel });
-        using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(Api, $"text-to-speech/{Uri.EscapeDataString(v)}/stream?output_format=pcm_24000"))
-        {
-            Content = new StringContent(body, Encoding.UTF8, "application/json"),
-        };
-        req.Headers.Add("xi-api-key", key);
+        var server = ViaServer ? Account : null;
+        if (server is null && (Key is null || Voice is null)) throw new LingException(LingException.Kind.NoKey);
+        var voiceId = server?.VoiceFor(Voice) ?? Voice!;
         var started = DateTime.UtcNow;
-        HttpResponseMessage res;
-        try { res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel); }
-        catch (HttpRequestException) { throw new LingException(LingException.Kind.Network); }
+        HttpResponseMessage res = await Send(server, text, voiceId, cancel);
+        // A clone the plan doesn't cover (Pro ended): the sentence still goes out, in Alice's voice.
+        if (server is not null && res.StatusCode == HttpStatusCode.Forbidden && voiceId != Stock[0].Id)
+        {
+            var why = SnartAccount.ErrorCode(await res.Content.ReadAsStringAsync(cancel));
+            if (why == "voice_needs_pro")
+            {
+                res.Dispose();
+                Log.Debug("elevenlabs: the clone needs Pro, speaking with a stock voice");
+                res = await Send(server, text, Stock[0].Id, cancel);
+            }
+        }
         using (res)
         {
             if (res.StatusCode != HttpStatusCode.OK)
             {
                 Log.Debug($"elevenlabs: HTTP {(int)res.StatusCode} {Clip(await res.Content.ReadAsStringAsync(cancel))}");
-                throw Failure(res.StatusCode);
+                if (server is not null) server.Observe(res.StatusCode);
+                throw Failure(res.StatusCode, server is not null);
             }
             await using var stream = await res.Content.ReadAsStreamAsync(cancel);
             var buffer = new byte[4800];
@@ -102,13 +133,36 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
         }
     }
 
+    /// The voice request: ElevenLabs itself with the user's key, or the server's /api/speak.
+    async Task<HttpResponseMessage> Send(SnartAccount? server, string text, string voiceId, CancellationToken cancel)
+    {
+        HttpRequestMessage req;
+        if (server is not null)
+            req = server.Request(HttpMethod.Post, "api/speak",
+                new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["text"] = text, ["voice"] = voiceId }), Encoding.UTF8, "application/json"));
+        else
+        {
+            req = new HttpRequestMessage(HttpMethod.Post, new Uri(Api, $"text-to-speech/{Uri.EscapeDataString(voiceId)}/stream?output_format=pcm_24000"))
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, string> { ["text"] = text, ["model_id"] = VoiceModel }), Encoding.UTF8, "application/json"),
+            };
+            req.Headers.Add("xi-api-key", Key!);
+        }
+        using (req)
+        {
+            try { return await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel); }
+            catch (HttpRequestException) { throw new LingException(LingException.Kind.Network); }
+        }
+    }
+
     /// Opens the connection while the user is still talking, so the voice doesn't wait on a handshake.
     public void Warm()
     {
         if (!CanSpeak) return;
+        var at = ViaServer ? Account!.Base : new Uri(Api, "models");
         _ = Task.Run(async () =>
         {
-            try { using var _ = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, new Uri(Api, "models"))); } catch { }
+            try { using var _ = await http.SendAsync(new HttpRequestMessage(HttpMethod.Head, at)); } catch { }
         });
     }
 
@@ -125,8 +179,10 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
         catch (JsonException) { return null; }
     }
 
-    static LingException Failure(HttpStatusCode status) => status switch
+    /// Through the server a 401 is a sign-out, not a bad key (SnartAccount.Observe handles it).
+    static LingException Failure(HttpStatusCode status, bool server = false) => status switch
     {
+        HttpStatusCode.Unauthorized when server => new LingException(LingException.Kind.NoKey),
         HttpStatusCode.Unauthorized => new LingException(LingException.Kind.InvalidKey),
         HttpStatusCode.TooManyRequests => new LingException(LingException.Kind.RateLimited),
         _ => new LingException(LingException.Kind.Http, (int)status),

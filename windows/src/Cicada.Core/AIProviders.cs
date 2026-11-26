@@ -56,6 +56,9 @@ public sealed record AIProvider(string Id, string Name, string? Base, string? Si
     /// in; voices only when the user names a speech model, else Windows speaks.
     public static readonly AIProvider Custom = new("custom", "Other (OpenAI-compatible)", null, null, [], [], [], []);
 
+    /// Snart's own server while signed in (SnartAccount): never in the menu; the address is the account's.
+    public static readonly AIProvider Snart = new("snart", "Snart", null, null, [new("anthropic/claude-haiku-5.5")], [], [], []);
+
     /// The menu (Snart): Ling and ZenMux stay in the code, not offered.
     public static readonly AIProvider[] All = [Anthropic, OpenAI, OpenRouter, Custom];
     static readonly AIProvider[] Known = [Anthropic, OpenAI, OpenRouter, Custom, Ling, ZenMux];
@@ -176,7 +179,7 @@ public sealed record AIConfig(AIProvider Provider, string? Base, string TextMode
         body["max_tokens"] = maxTokens;
         body["temperature"] = 0.2;
         if (IsLing) body["thinking"] = new JsonObject { ["type"] = "disabled" };
-        else if (Provider.Id is "openrouter" or "zenmux") body["reasoning"] = new JsonObject { ["enabled"] = false };
+        else if (Provider.Id is "openrouter" or "zenmux" or "snart") body["reasoning"] = new JsonObject { ["enabled"] = false };
         else if (Provider.Id == "custom" && templateKwargs) body["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
     }
 
