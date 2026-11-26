@@ -37,7 +37,7 @@ struct VoiceSettings: View {
                 }
                 SettingsRow(title: "Hold to talk") { ShortcutField(model: model, role: .talk) }
                 // Where the translated voice goes: Snart's own virtual mic unless changed here.
-                SettingsRow(title: "Voice goes to", detail: "Pick the same device as the mic in your call app") {
+                SettingsRow(title: "Voice goes to", detail: "Your call app's mic must be this too") {
                     PillMenu(value: outputName, options: [("", automaticOutput)] + model.outputs.filter(\.isVirtualMic).map { ($0.uid, $0.name) }) {
                         settings.speakOutput = $0
                         model.applySystemMic()
