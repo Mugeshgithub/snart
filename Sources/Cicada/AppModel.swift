@@ -182,6 +182,16 @@ final class AppModel: ObservableObject {
     @Published var accountNotice: AccountNotice?
     /// Waiting for the sentence being said or spoken to end before the account's stop.
     var accountStopping = false
+    /// Live mode's two sides while a meeting runs (`LiveMode.swift`).
+    var liveThem: LiveSide?
+    var liveMe: LiveSide?
+    /// Their words as heard and their translation so far, in the bubble.
+    @Published var liveCaption = LiveDraft()
+    /// Your last phrase as they hear it.
+    @Published var liveMine = ""
+    @Published var liveOn = false
+    var liveCaptionDone = false
+    var liveSetting: AnyCancellable?
     /// Setup's keys step shows the user's own keys instead of signing in.
     @Published var setupOwnKeys = !SnartAccount.routes && (AIKey.read(AIProvider.Kind.openrouter.rawValue) != nil || AIKey.read(AIProvider.Kind.anthropic.rawValue) != nil || AIKey.read("elevenlabs") != nil)
     private var warmedAt = Date.distantPast
@@ -307,7 +317,8 @@ final class AppModel: ObservableObject {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self else { return }
-                        self.speak.handsFree = on && self.settings.speakEnabled && !self.settings.hearsRoom && self.running
+                        // Live mode is hands-free: no key to hold while you talk.
+                        self.speak.handsFree = (on || self.settings.liveMode) && self.settings.speakEnabled && !self.settings.hearsRoom && self.running
                         self.speak.keepUnit = self.settings.speakEnabled && self.running
                         self.speak.refreshHandsFree()
                     }
@@ -396,6 +407,7 @@ final class AppModel: ObservableObject {
         roomListen.translationOff = { [weak self] in self?.subtitles == "original" }
         applyAIService()
         wireAccount()
+        watchLiveSetting()
 
         installer.speakThrough = { [weak self] text, lang, device in
             await self?.speak.speak(text, language: lang, device: device)
@@ -840,6 +852,7 @@ final class AppModel: ObservableObject {
         }
         listen.start()
         if listen.isRunning, settings.hearsBoth { startRoomSide() }
+        if listen.isRunning { startLive() }
         if settings.hearsRoom { store.markLiveInRoom() }
         notes.begin(session.id)
         if listen.isRunning {
@@ -857,6 +870,7 @@ final class AppModel: ObservableObject {
         endWatch = nil
         setEnding(nil)
         diagnostics.end()
+        stopLive()
         stopRoomSide()
         listen.stop()
         listen.router.setRecording(nil)
@@ -2562,6 +2576,9 @@ final class AppModel: ObservableObject {
             }
         case "liveChunk":   // liveChunk:<ms>: the size of the audio chunks Live mode sends Scribe.
             LiveSide.chunkBytes = max(320, (Int(arg) ?? 100) * 32)
+        case "liveSim":   // liveSim:<on|off>: the bubble as in Live mode, nothing heard or sent.
+            liveOn = arg != "off"
+            liveMine = liveOn ? "Nous pouvons livrer mardi, mais pas avant midi." : ""
         case "liveCleanup":
             // liveCleanup:<json>: the speech styles on the disfluent fixtures.
             Task { await LiveMeasure.cleanup(out: arg) }

@@ -226,6 +226,8 @@ final class SpeakEngine {
     private nonisolated(unsafe) var recentSeconds = 0.0
     private nonisolated(unsafe) var segment: [AVAudioPCMBuffer]?
     private nonisolated(unsafe) var segmentStart = Date()
+    /// Live mode: the echo-cancelled mic as 16 kHz mono floats, on `micQueue` (nil: off).
+    nonisolated(unsafe) var liveMic: (([Float]) -> Void)?
     /// Debug (`handsFreeDump:<path>`): the echo-cancelled mic as raw 16 kHz float32, to tune the detector.
     private nonisolated(unsafe) var dump: FileHandle?
     func setHandsFreeDump(_ path: String?) {
@@ -293,6 +295,11 @@ final class SpeakEngine {
         guard n > 0, let d = buf.floatChannelData?[0] else { return }
         let seconds = Double(n) / buf.format.sampleRate
         dump?.write(Data(bytes: d, count: n * 4))
+        // Live mode hears you itself, phrase by phrase: the sentence detector below stays out of it.
+        if let liveMic, !feeding {
+            liveMic(Array(UnsafeBufferPointer(start: d, count: n)))
+            return
+        }
         // The talk key held: that press has the mic.
         if feeding {
             segment = nil
@@ -1041,6 +1048,17 @@ final class SpeakEngine {
         debugLog("spoke ming \(count) chunks to \(device?.name ?? "default output") first audio \(String(format: "%.2f", firstAt ?? 0)) s, ran dry \(dry)")
         return true
     }
+
+    /// Live mode's voice: one stream for the whole meeting, phrases queued behind each other on the
+    /// voice output, never two at once. Finish the continuation to end it.
+    func playLive() -> AsyncThrowingStream<Data, Error>.Continuation {
+        let (stream, cont) = AsyncThrowingStream<Data, Error>.makeStream()
+        Task { _ = await speakStream(stream, device: outputDevice(), drain: false) }
+        return cont
+    }
+
+    /// Seconds of voice queued and not yet played.
+    var queuedVoiceSeconds: Double { max(0, streamPlayEnd.timeIntervalSinceNow) }
 
     /// Audio held before a stream starts playing (see `speakStream`).
     static let cushion = 0.25

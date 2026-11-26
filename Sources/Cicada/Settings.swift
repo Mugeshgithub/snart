@@ -39,6 +39,15 @@ final class AppSettings: ObservableObject {
     }
     /// 不用按键: interpret whenever I speak, no key held (`HandsFreeDetector`). Mac only: the ports
     /// have no echo cancellation to hear me over the meeting.
+    /// Live mode (beta): phrase by phrase while people talk, languages told apart by themselves
+    /// (`LiveInterpreter.swift`). Off: everything as before.
+    @Published var liveMode: Bool {
+        didSet { save() }
+    }
+    /// Live mode's "Speech style": `SpeechStyle` raw value.
+    @Published var speechStyle: String {
+        didSet { save() }
+    }
     @Published var speakHandsFree: Bool {
         didSet { save() }
     }
@@ -298,6 +307,8 @@ final class AppSettings: ObservableObject {
         speakFrom = defaults.string(forKey: "speakFrom")
             ?? speakLocale(forLanguage: Cicada.myLanguage(systemLanguages: Locale.preferredLanguages))
         speakHandsFree = defaults.bool(forKey: "speakHandsFree")
+        liveMode = defaults.bool(forKey: "liveMode")
+        speechStyle = defaults.string(forKey: "speechStyle") ?? SpeechStyle.clean.rawValue
         speakTo = defaults.string(forKey: "speakTo") ?? "room"
         speakOutput = defaults.string(forKey: "speakOutput") ?? ""
         autoSystemMic = defaults.object(forKey: "autoSystemMic") as? Bool ?? true
@@ -363,6 +374,8 @@ final class AppSettings: ObservableObject {
         defaults.set(speakConfirmed, forKey: "speakConfirmed")
         defaults.set(speakFrom, forKey: "speakFrom")
         defaults.set(speakHandsFree, forKey: "speakHandsFree")
+        defaults.set(liveMode, forKey: "liveMode")
+        defaults.set(speechStyle, forKey: "speechStyle")
         defaults.set(speakTo, forKey: "speakTo")
         defaults.set(speakOutput, forKey: "speakOutput")
         defaults.set(autoSystemMic, forKey: "autoSystemMic")

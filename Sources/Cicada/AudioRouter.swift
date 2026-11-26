@@ -99,6 +99,11 @@ final class AudioRouter: @unchecked Sendable {
         }
     }
 
+    /// Live mode: the same audio as 16 kHz mono floats, on this queue (nil: off).
+    private var liveTap: (([Float]) -> Void)?
+    private let liveConverter = PCMConverter()
+    func setLiveTap(_ f: (([Float]) -> Void)?) { queue.async { [self] in liveTap = f } }
+
     func push(_ mono: AVAudioPCMBuffer) {
         queue.async { [self] in process(mono) }
     }
@@ -116,6 +121,9 @@ final class AudioRouter: @unchecked Sendable {
         let voiced = activity.feed(UnsafeBufferPointer(start: data[0], count: n), rate: mono.format.sampleRate,
                                    clock: fed, pauses: sink != nil)
 
+        if let liveTap, let b = liveConverter.convert(mono, to: voiceFormat), let d = b.floatChannelData {
+            liveTap(Array(UnsafeBufferPointer(start: d[0], count: Int(b.frameLength))))
+        }
         guard let format, let converted = converter.convert(mono, to: format) else { return }
         sink?.append(converted)
         keepVoice(mono)
