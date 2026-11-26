@@ -149,16 +149,17 @@ public sealed class ElevenLabsClient(Func<string?> key, Func<string?> voice, Htt
     /// The most the server speaks in one request.
     public const int SpeakMaxChars = 1000;
 
-    /// `text` in pieces of at most 1000 characters, cut after a sentence, else at a space.
-    public static List<string> SpeakPieces(string text)
+    /// `text` in pieces of at most `limit` characters (1000: what the server speaks at once), cut
+    /// after a sentence, else at a space. A long subtitle to translate is cut the same way.
+    public static List<string> SpeakPieces(string text, int limit = SpeakMaxChars)
     {
         var pieces = new List<string>();
         var rest = text.Trim();
-        while (rest.Length > SpeakMaxChars)
+        while (rest.Length > limit)
         {
-            var window = rest[..SpeakMaxChars];
+            var window = rest[..limit];
             var cut = new[] { ". ", "! ", "? ", "。", "; " }.Select(m => window.LastIndexOf(m, StringComparison.Ordinal)).Max();
-            cut = cut > SpeakMaxChars / 3 ? cut + 1 : window.LastIndexOf(' ') is var sp and > 0 ? sp : SpeakMaxChars;
+            cut = cut > limit / 3 ? cut + 1 : window.LastIndexOf(' ') is var sp and > 0 ? sp : limit;
             pieces.Add(rest[..cut].Trim());
             rest = rest[cut..].Trim();
         }

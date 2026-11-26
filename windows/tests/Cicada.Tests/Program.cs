@@ -4798,4 +4798,60 @@ static class Tests
         Check(asIs!.SequenceEqual(huge) && asked.Count == 0, "too big to join: unchanged");
         Equal("0,1|2|3,4", string.Join("|", NotesEngine.MergeGroups(5, g => g.Count <= 2 && !g.Contains(2) || g.SequenceEqual([2])).Select(g => string.Join(",", g))), "neighbours grouped while they fit");
     }
+
+    // MARK: Snart translation and fixes within the server's request size (the Mac's ea5c17e)
+
+    public static void FixContextIsCutWholeLinesAtATime()
+    {
+        var ctx = new Translator.FixContext("Budget review", ["Morpho", "Ling"], ["r1 " + new string('a', 300), "r2 " + new string('b', 300)],
+            ["f1 " + new string('c', 300), "f2 " + new string('d', 300)], "We agreed the budget.");
+        string Prompt(Translator.FixContext c) => Translator.FixingPrompt("Bonjour.", "French", "en", c, []);
+        var full = Prompt(ctx).Length;
+        var one = Translator.Fitted(ctx, full - 10, Prompt);
+        Equal("f1", string.Join(",", one.Following.Select(l => l[..2])), "the farthest line after goes first");
+        Equal(2, one.Recent.Count, "the lines before stay while that is enough");
+        var more = Translator.Fitted(ctx, full - 650, Prompt);
+        Check(more.Following.Count == 0 && more.Recent.Single().StartsWith("r2"), "then the oldest line before: " + string.Join(",", more.Recent.Select(l => l[..2])));
+        var bare = Translator.Fitted(ctx, 10, Prompt);
+        Check(bare.Following.Count == 0 && bare.Recent.Count == 0 && bare.Summary is null && bare.Words.Count == 0 && bare.Topic is null, "then the summary, the word list, the topic");
+        Check(new[] { one, more }.All(c => c.Recent.Concat(c.Following).All(l => l.Length == 303)), "never a line cut");
+    }
+
+    public static async Task AnOverLongLineIsTranslatedInPiecesAndItsFixesComeBackOnce()
+    {
+        var text = string.Join(" ", Enumerable.Range(0, 1800).Select(i => $"Sentence {i} is about the budgte."));
+        Check(text.Length > 50_000, "a stretch far over one request");
+        var bodies = new List<string>();
+        var server = new SnartServer((route, body) =>
+        {
+            if (route != "POST /api/translate") return Answer(HttpStatusCode.OK, MeFree);
+            lock (bodies) bodies.Add(body);
+            var fixing = body.Contains("point out words");
+            return Reply(fixing ? "{\"translation\": \"Done.\", \"fixes\": [{\"from\": \"budgte\", \"to\": \"budget\", \"confidence\": 0.9}]}" : "Done.");
+        });
+        var account = Account(server, "tok-t");
+        var ling = new LingClient(new AIKey(new PlainProtector()), server, () => new AppSettings().AIConfig()) { Account = account };
+        var t = new Translator(ling, new Fake(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var ctx = new Translator.FixContext(null, [], ["Earlier line."], [], null);
+        var got = await t.TranslateFixing(text, "en", "fr", ctx);
+        Check(got is not null, "translated");
+        var pieces = bodies.Count;
+        Check(pieces > 1, $"in pieces: {pieces}");
+        Check(bodies.All(b => JsonNode.Parse(b)!["messages"]!.AsArray().Sum(m => m!["content"]!.GetValue<string>().Length) <= 32000), "every request under 32,000 characters");
+        Equal(string.Join(" ", Enumerable.Repeat("Done.", pieces)), got!.Value.Translation, "the pieces' translations joined");
+        Equal(pieces, got.Value.Edits.Count, "every piece's fixes, handed back once, together");
+        Check(bodies.All(b => b.Contains("Sentence") && Regex.IsMatch(JsonNode.Parse(b)!["messages"]![0]!["content"]!.GetValue<string>(), @"Subtitle: Sentence \d+ is about the budgte\.(.|\n)*budgte\.$")), "cut at sentence ends");
+
+        bodies.Clear();
+        var plain = await t.Translate(text, "en", "fr", Translator.Kind.Sentence);
+        Check(bodies.Count > 1 && plain == string.Join(" ", Enumerable.Repeat("Done.", bodies.Count)), "a plain translation in pieces too");
+        Check(bodies.All(b => b.Length < 33000), "each under the limit");
+
+        // The user's own keys: one request, as before.
+        var own = new List<string>();
+        var service = new Fake(body => { lock (own) own.Add(body); return Reply("{\"translation\": \"Done.\", \"fixes\": []}"); });
+        var mine = Client(service);
+        var t2 = new Translator(mine, new Fake(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        Check(await t2.TranslateFixing(text, "en", "fr", ctx) is not null && own.Count == 1 && own[0].Contains("Earlier line."), "own keys: one request with everything");
+    }
 }
