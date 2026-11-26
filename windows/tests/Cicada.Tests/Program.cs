@@ -4753,4 +4753,49 @@ static class Tests
         Check(sent["messages"]!.AsArray().Count <= 40, "under 40 messages");
         Equal(null, new LingClient(new AIKey(new PlainProtector()), server, () => new AppSettings().AIConfig()).PromptBudget, "own keys: no budget");
     }
+
+    public static async Task LongMeetingNotesMergeInRoundsWhenTheyDontFit()
+    {
+        var lines = ThreeHours();
+        var parts = NotesEngine.Fit(NotesEngine.Parts(lines), lines, LingClient.SnartPromptChars);
+        // Each part's notes, without topics: a few thousand characters, all of them together far over the budget.
+        string PartNotes(int i) => new JsonObject
+        {
+            ["title"] = "Release planning", ["summary"] = $"P{i + 1}: the plan, the budget and the supplier.",
+            ["conclusions"] = new JsonArray(Enumerable.Range(0, 12).Select(k => (JsonNode)new JsonObject { ["text"] = $"P{i + 1} conclusion {k}: " + new string('x', 200), ["evidence"] = new JsonArray("L1") }).ToArray()),
+            ["todos"] = new JsonArray(), ["terms"] = new JsonArray(),
+        }.ToJsonString();
+        var notes = Enumerable.Range(0, parts.Count).Select(PartNotes).ToList();
+        Check(NotesEngine.MergePrompt(notes, lines, "English", voices: false).Length > LingClient.SnartPromptChars, $"all {parts.Count} parts at once are over the budget");
+
+        var asked = new List<string>();
+        // A merge keeps which parts it covers, its size staying about one part's.
+        Task<string?> Merge(string prompt)
+        {
+            lock (asked) asked.Add(prompt);
+            var covers = Regex.Matches(prompt, @"\bP(\d+)\b").Select(m => int.Parse(m.Groups[1].Value)).Distinct().Order().ToList();
+            return Task.FromResult<string?>(new JsonObject
+            {
+                ["summary"] = "Covers " + string.Join(" ", covers.Select(c => $"P{c}")) + ".",
+                ["conclusions"] = new JsonArray(Enumerable.Range(0, 8).Select(k => (JsonNode)new JsonObject { ["text"] = "merged " + new string('y', 200) }).ToArray()),
+            }.ToJsonString());
+        }
+        var ready = await NotesEngine.MergeInRounds(notes, parts, lines, "English", false, LingClient.SnartPromptChars, Merge);
+        Check(ready is not null && ready.Count < notes.Count, $"merged in rounds: {ready?.Count}");
+        var final = NotesEngine.MergePrompt(ready!, lines, "English", voices: false);
+        Check(final.Length <= LingClient.SnartPromptChars, $"the last merge fits: {final.Length}");
+        Check(asked.Count > 0 && asked.All(p => p.Length + 100 <= 32000), "every merge request is under 32,000 characters: " + string.Join(",", asked.Select(p => p.Length)));
+        var covered = Regex.Matches(final, @"\bP(\d+)\b").Select(m => int.Parse(m.Groups[1].Value)).ToHashSet();
+        Check(Enumerable.Range(1, parts.Count).All(covered.Contains), $"the final notes come from every part ({covered.Count} of {parts.Count})");
+
+        // The user's own keys: one merge of everything, as before.
+        asked.Clear();
+        var own = await NotesEngine.MergeInRounds(notes, parts, lines, "English", false, null, Merge);
+        Check(own!.SequenceEqual(notes) && asked.Count == 0, "no budget: no rounds");
+        // No two parts fit one request: sent as they are, the server decides (as on the Mac).
+        var huge = new List<string> { new('z', 40000), new('z', 40000) };
+        var asIs = await NotesEngine.MergeInRounds(huge, [0..10, 10..20], lines, "English", false, LingClient.SnartPromptChars, Merge);
+        Check(asIs!.SequenceEqual(huge) && asked.Count == 0, "too big to join: unchanged");
+        Equal("0,1|2|3,4", string.Join("|", NotesEngine.MergeGroups(5, g => g.Count <= 2 && !g.Contains(2) || g.SequenceEqual([2])).Select(g => string.Join(",", g))), "neighbours grouped while they fit");
+    }
 }

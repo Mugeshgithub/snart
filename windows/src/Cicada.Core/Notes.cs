@@ -278,7 +278,13 @@ public sealed class NotesEngine
             topics.AddRange(Thinned(parsed.Topics, PartTopics(parts.Count), lines[parts[i].End.Value - 1].T));
         }
         bool voices = SpeakerLabels.Voices && SpeakerLabels.Numbers(lines).Count > 0;
-        var prompt = MergePrompt(notes, lines, lang, voices);
+        // Signed in, the parts' notes together may be over the server's request size: merged in
+        // rounds (groups that fit, then their results) until one request holds them all.
+        // Through Snart's server, more parts' notes than one request takes: merged in rounds first.
+        var ready = await MergeInRounds(notes, parts, lines, lang, voices, ling.PromptBudget,
+            async ask => Stripped(await Ask(ask, $"Merge the notes. Write them in {lang}.")));
+        if (ready is null) { Log.Debug($"notes: merging {parts.Count} parts in rounds failed, one pass instead"); return null; }
+        var prompt = MergePrompt(ready, lines, lang, voices);
         for (int attempt = 1; attempt <= 2; attempt++)
         {
             var raw = await Ask(prompt, $"Merge the notes. Write them in {lang}.");
@@ -603,6 +609,64 @@ public sealed class NotesEngine
         if (lines.Count > 0)
             p += $"This meeting ran {Languages.Clock(lines[^1].T - lines[0].T)}. Return \"topics\": []: the parts' topics are kept as they are. Name and summarise the whole meeting, every part of it; keep each conclusion, to-do and term once, with the evidence ids it had (joined when you merge two).\n\n";
         return p + Format(language, voices, final: true, frozen: 0);
+    }
+
+    /// The parts' notes (JSON, without topics) brought down to what one merge request takes, as
+    /// the Mac's mergeInRounds: while all of them together are over `budget`, neighbouring parts
+    /// that fit in one request (the same merge prompt, over the lines they cover) are merged into
+    /// one, round after round. No part's notes are ever dropped. When no two parts fit together,
+    /// they go as they are and the server decides. Null when a merge fails. No budget: unchanged.
+    public static async Task<List<string>?> MergeInRounds(IReadOnlyList<string> parts, IReadOnlyList<Range> ranges, IReadOnlyList<TranscriptLine> lines,
+        string language, bool voices, int? budget, Func<string, Task<string?>> ask)
+    {
+        var notes = parts.ToList();
+        if (budget is not { } most) return notes;
+        var spans = ranges.ToList();
+        string Prompt(List<int> group) =>
+            MergePrompt(group.Select(i => notes[i]).ToList(), lines.Take(spans[group[^1]].End.Value).Skip(spans[group[0]].Start.Value).ToList(), language, voices);
+        int round = 0;
+        while (Prompt([.. Enumerable.Range(0, notes.Count)]).Length > most)
+        {
+            var groups = MergeGroups(notes.Count, g => Prompt(g).Length <= most);
+            if (!groups.Any(g => g.Count > 1)) break;
+            round++;
+            var merged = await Task.WhenAll(groups.Select(g => g.Count == 1 ? Task.FromResult<string?>(notes[g[0]]) : ask(Prompt(g))));
+            if (merged.Any(m => m is null)) { Log.Debug($"notes: merge round {round} failed"); return null; }
+            notes = merged.Select(m => m!).ToList();
+            spans = groups.Select(g => spans[g[0]].Start..spans[g[^1]].End).ToList();
+            Log.Debug($"notes: merge round {round} -> {notes.Count} parts");
+        }
+        return notes;
+    }
+
+    /// Neighbouring parts in groups, each as long as `fits` allows (a part alone is always a group).
+    public static List<List<int>> MergeGroups(int count, Func<List<int>, bool> fits)
+    {
+        var groups = new List<List<int>>();
+        var current = new List<int>();
+        for (int i = 0; i < count; i++)
+        {
+            if (current.Count == 0 || fits([.. current, i])) current.Add(i);
+            else { groups.Add(current); current = [i]; }
+        }
+        if (current.Count > 0) groups.Add(current);
+        return groups;
+    }
+
+    /// A merge round's reply as the next round's input: the JSON object without its topics (they are
+    /// joined in code), compact. Null when there is no object.
+    static string? Stripped(string? raw)
+    {
+        if (raw is null) return null;
+        int a = raw.IndexOf('{'), b = raw.LastIndexOf('}');
+        if (a < 0 || b <= a) return null;
+        try
+        {
+            if (JsonNode.Parse(raw[a..(b + 1)]) is not JsonObject o) return null;
+            o.Remove("topics");
+            return o.ToJsonString(Json.Compact);
+        }
+        catch (JsonException) { return null; }
     }
 
     // MARK: Parse
