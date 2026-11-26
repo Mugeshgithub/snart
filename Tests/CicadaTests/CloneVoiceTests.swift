@@ -153,4 +153,38 @@ extension SnartAccountTests {
         await account.refresh()
         #expect(account.pickedVoice == ElevenLabs.stock[3].id)
     }
+
+    // MARK: A clone kept on Free
+
+    @Test func hasCloneIsParsedOnEveryPlan() {
+        let free = SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"free","secondsLeft":10,"voices":{},"cloneVoiceId":null,"hasClone":true}"#.utf8))
+        #expect(free?.hasClone == true)
+        #expect(free?.cloneVoiceId == nil)
+        let none = SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"free","secondsLeft":10,"voices":{},"hasClone":false}"#.utf8))
+        #expect(none?.hasClone == false)
+        // An older server without the field: a Pro clone id still means there is one.
+        let older = SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"pro","secondsLeft":10,"voices":{},"cloneVoiceId":"c"}"#.utf8))
+        #expect(older?.hasClone == true)
+    }
+
+    @Test func aKeptCloneShowsOnlyOnFree() {
+        #expect(VoiceSettings.showsKeptClone(plan: .free, hasClone: true))
+        #expect(!VoiceSettings.showsKeptClone(plan: .free, hasClone: false))
+        #expect(!VoiceSettings.showsKeptClone(plan: .pro, hasClone: true))
+    }
+
+    @Test func aKeptCloneCanBeDeletedOnFree() async {
+        defer { AIKey.remove(SnartAccount.tokenFile) }
+        let account = signedIn()
+        SnartStub.reset { path in
+            path.hasSuffix("/me") ? (200, #"{"email":"a@b.eu","plan":"free","secondsLeft":10,"voices":{},"cloneVoiceId":null,"hasClone":true}"#)
+                : (200, #"{"ok":true}"#)
+        }
+        await account.refresh()
+        #expect(account.hasClone)
+        #expect(VoiceSettings.showsKeptClone(plan: account.plan, hasClone: account.hasClone))
+        #expect(await account.deleteClone() == nil)
+        #expect(!account.hasClone)
+        #expect(SnartStub.seen.last?.method == "DELETE")
+    }
 }

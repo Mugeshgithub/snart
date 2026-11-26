@@ -240,7 +240,7 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
 
     @Test func meParses() {
         let me = SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"pro","secondsLeft":14400,"voices":{"x":"Alice"},"cloneVoiceId":"c1"}"#.utf8))
-        #expect(me == SnartMe(email: "a@b.eu", plan: .pro, secondsLeft: 14400, voices: ["x": "Alice"], cloneVoiceId: "c1"))
+        #expect(me == SnartMe(email: "a@b.eu", plan: .pro, secondsLeft: 14400, voices: ["x": "Alice"], cloneVoiceId: "c1", hasClone: true))
         #expect(AccountCard.line(plan: .pro, minutes: 240) == "Pro · 4 h left this month")
         #expect(AccountCard.line(plan: .free, minutes: 24) == "Free · 24 min left this month")
     }
