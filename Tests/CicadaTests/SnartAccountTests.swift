@@ -57,7 +57,7 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
         (data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) ?? [:]
     }
 
-    private func api(token: String? = "tok") -> SnartAPI {
+    func api(token: String? = "tok") -> SnartAPI {
         SnartAPI(base: base, token: token, device: SnartDevice.hash(platformUUID: "TEST-UUID"), session: SnartStub.session)
     }
 
