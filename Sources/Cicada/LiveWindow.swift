@@ -143,7 +143,12 @@ struct LiveView: View {
             let low = MinutesLeftPill.shows(signedIn: account.signedIn, secondsLeft: account.secondsLeft)
             if model.running {
                 HStack(spacing: 4) {
-                    Circle().fill(Palette.accent).frame(width: 6, height: 6)
+                    if model.liveOn {
+                        Text(verbatim: "LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.accent)
+                            .help("Live mode: translating while people talk")
+                    } else {
+                        Circle().fill(Palette.accent).frame(width: 6, height: 6)
+                    }
                     if low {
                         MinutesLeftPill(account: account)
                     } else if let start = session?.startedAt {
@@ -241,7 +246,12 @@ struct LiveView: View {
                             .frame(maxWidth: .infinity, alignment: .center).padding(.top, 18)
                     }
                     ForEach(lines) { line in row(line) }
-                    if !model.draft.src.isEmpty {
+                    // Live mode: their words as heard, and the translation phrase by phrase.
+                    if model.liveOn {
+                        if !model.liveCaption.src.isEmpty {
+                            pair(label: theirs, src: model.liveCaption.src, dst: model.liveCaption.dst, me: false)
+                        }
+                    } else if !model.draft.src.isEmpty {
                         pair(label: theirs, src: model.draft.src, dst: model.draft.dst, me: false).opacity(0.55)
                     }
                     Color.clear.frame(height: 1).id("end")
@@ -253,6 +263,7 @@ struct LiveView: View {
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
             .onChange(of: session?.lines.count) { _, _ in withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: model.draft) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: model.liveCaption) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
         }
         .frame(maxHeight: .infinity)
     }
@@ -525,6 +536,9 @@ struct LiveView: View {
     private var speakLine: String {
         switch model.speakPhase {
         case .idle:
+            if model.liveOn {
+                return model.liveMine.isEmpty ? "Live: just talk, they hear \(theirName)" : model.liveMine
+            }
             // The room mic and hands-free share your microphone: in-person mode pauses hands-free.
             if settings.speakHandsFree, settings.hearsRoom, model.running {
                 return "Hands-free is paused: In-person mode uses the mic. Hold right ⌥"

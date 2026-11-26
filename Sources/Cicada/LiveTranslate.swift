@@ -9,7 +9,7 @@ enum SpeechStyle: String, CaseIterable {
 
     var title: String { self == .clean ? "Clean" : "Word for word" }
     var detail: String {
-        self == .clean ? "Leaves out repeated words and false starts; keeps everything else, fillers too"
+        self == .clean ? "Leaves out repeated words and false starts; keeps fillers"
             : "Everything as it was said"
     }
 }

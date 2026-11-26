@@ -46,6 +46,7 @@ struct VoiceSettings: View {
                         .toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Palette.brand)
                 }
             }
+            SettingsCard { liveRows }
             Text(account.signedIn ? "Your voice" : "ElevenLabs").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
                 .padding(.top, 4)
             SettingsCard { if account.signedIn { snartVoice } else { eleven } }
@@ -71,6 +72,27 @@ struct VoiceSettings: View {
     private var voiceName: String {
         if ownClone { return "Your own clone" }
         return ElevenLabs.stock.first { $0.id == voice }?.name ?? "Choose a voice"
+    }
+
+    // MARK: Live mode
+
+    @ViewBuilder private var liveRows: some View {
+        let style = SpeechStyle(rawValue: settings.speechStyle) ?? .clean
+        SettingsRow(title: "Live mode (beta)", detail: liveDetail, divider: settings.liveMode) {
+            Toggle("Live mode", isOn: $settings.liveMode)
+                .toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Palette.brand)
+        }
+        if settings.liveMode {
+            SettingsRow(title: "Speech style", detail: style.detail, divider: false) {
+                PillMenu(value: style.title, options: SpeechStyle.allCases.map { ($0.rawValue, $0.title) }) { settings.speechStyle = $0 }
+            }
+        }
+    }
+
+    private var liveDetail: String {
+        if account.signedIn { return "Works with your own ElevenLabs key for now" }
+        if ElevenLabs.key == nil && version >= 0 { return "Needs your ElevenLabs key below" }
+        return "Translates while people talk and finds each language by itself. Hands-free."
     }
 
     // MARK: Signed in
