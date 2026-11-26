@@ -12,7 +12,7 @@ import Foundation
 /// TTS arena). `inclusionai/ling-*` is Ling itself on the aggregators, so the prompts carry over.
 struct AIProvider: Identifiable, Equatable {
     enum Kind: String, CaseIterable, Identifiable {
-        case ling, openrouter, zenmux, openai, custom, anthropic
+        case ling, openrouter, zenmux, openai, custom, anthropic, snart
         var id: String { rawValue }
     }
 
@@ -89,6 +89,14 @@ struct AIProvider: Identifiable, Equatable {
     static let custom = AIProvider(
         id: .custom, name: L("自定义服务"), base: nil, site: nil,
         textModels: [], voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
+
+    /// Snart's own server while signed in (`SnartAccount`): OpenRouter's chat shape, the model forced
+    /// by the server, the session token for a key. Never in the menu: signing in picks it.
+    static var snart: AIProvider {
+        AIProvider(id: .snart, name: "Snart", base: SnartServer.api, site: nil,
+                   textModels: [Model(id: "anthropic/claude-haiku-5.5", note: "")],
+                   voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
+    }
 
     /// The menu: Ling and ZenMux stay in the code, not offered.
     static let all: [AIProvider] = [.anthropic, .openai, .openrouter, .custom]
@@ -176,6 +184,11 @@ struct AIConfig: Equatable {
     /// 另一个服务 with an address that can't be used (http to the internet): notes fail the check.
     var notesBadAddress = false
 
+    /// Signed in to Snart: everything through its server, the user's own keys untouched.
+    static var snart: AIConfig {
+        AIConfig(provider: .snart, base: SnartServer.api, textModel: "anthropic/claude-haiku-5.5")
+    }
+
     var hasVoices: Bool { voiceModel != nil && voiceBase != nil }
     /// The meeting is recognized by the custom service instead of on this Mac.
     var transcribes: Bool { provider.id == .custom && hearModel != nil && hearBase != nil }
@@ -210,7 +223,7 @@ struct AIConfig: Equatable {
             body["max_tokens"] = maxTokens
             body["temperature"] = 0.2
             body["thinking"] = ["type": "disabled"]
-        case .openrouter, .zenmux:
+        case .openrouter, .zenmux, .snart:
             body["max_tokens"] = maxTokens
             if (body["model"] as? String)?.hasPrefix("anthropic/") == true {
                 // Current Claude models refuse sampling settings and can't turn thinking off: least effort instead.

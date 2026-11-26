@@ -14,11 +14,14 @@ enum ElevenLabs {
     private static let service = "elevenlabs"
 
     static var key: String? { AIKey.read(service) }
+    /// The user's own voice id (their key's). Signed in to Snart, `SnartAccount.voice` speaks instead.
     static var voice: String? {
         let v = UserDefaults.standard.string(forKey: "elevenVoice")?.trimmingCharacters(in: .whitespaces)
         return v?.isEmpty == false ? v : nil
     }
-    static var configured: Bool { key != nil && voice != nil }
+    /// Signed in, the voice and Scribe go through Snart's server; else the user's key.
+    static var viaSnart: Bool { SnartAccount.routes }
+    static var configured: Bool { viaSnart || (key != nil && voice != nil) }
 
     /// A nil or empty `key` keeps the one saved.
     @discardableResult
@@ -48,6 +51,7 @@ enum ElevenLabs {
 
     /// Scribe hears what the Mac can't (Tamil): the text of a 16 kHz WAV in `language` (ISO 639-1).
     static func transcribe(_ wav: Data, language: String) async throws -> String {
+        if viaSnart { return try await transcribeViaSnart(wav, language: language) }
         guard let key, let url = URL(string: "https://api.elevenlabs.io/v1/speech-to-text") else { throw LingClient.Failure.noKey }
         let boundary = "snart-" + UUID().uuidString
         var body = Data()
@@ -80,8 +84,35 @@ enum ElevenLabs {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Scribe through Snart's server: the same JSON back, the minutes counted there.
+    private static func transcribeViaSnart(_ wav: Data, language: String) async throws -> String {
+        guard let token = SnartAccount.token else { throw LingClient.Failure.noKey }
+        var req = SnartAPI(token: token).hearRequest(wav: wav, language: language)
+        req.timeoutInterval = 15
+        let started = Date()
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            debugLog("snart hear: HTTP \(status)")
+            SnartAccount.report(status: status, data: data)
+            throw status == 401 ? LingClient.Failure.invalidKey : status == 429 ? LingClient.Failure.rateLimited : LingClient.Failure.http(status)
+        }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let text = root["text"] as? String else {
+            throw LingClient.Failure.parse
+        }
+        debugLog(String(format: "snart hear: %.1f s of audio heard in %.2f s", Double(wav.count - 44) / 32_000, Date().timeIntervalSince(started)))
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Opens the connection while you are still talking, so the voice's first chunk doesn't wait on a handshake.
     static func warm() {
+        if viaSnart {
+            var req = URLRequest(url: SnartServer.base)
+            req.httpMethod = "HEAD"
+            req.timeoutInterval = 5
+            Task { _ = try? await URLSession.shared.data(for: req) }
+            return
+        }
         guard configured, let url = URL(string: "https://api.elevenlabs.io/v1/models") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "HEAD"
@@ -93,16 +124,24 @@ enum ElevenLabs {
     static func speech(_ text: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { cont in
             let task = Task {
-                guard let key, let voice,
-                      var url = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voice)/stream")
-                else { cont.finish(throwing: LingClient.Failure.noKey); return }
-                url.queryItems = [URLQueryItem(name: "output_format", value: "pcm_24000")]
-                var req = URLRequest(url: url.url!)
-                req.httpMethod = "POST"
+                let snart = viaSnart
+                var req: URLRequest
+                if snart {
+                    // The server streams the same pcm_24000 bytes, in the account's voice.
+                    guard let token = SnartAccount.token else { cont.finish(throwing: LingClient.Failure.noKey); return }
+                    req = SnartAPI(token: token).speakRequest(text: text, voice: SnartAccount.voice)
+                } else {
+                    guard let key, let voice,
+                          var url = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voice)/stream")
+                    else { cont.finish(throwing: LingClient.Failure.noKey); return }
+                    url.queryItems = [URLQueryItem(name: "output_format", value: "pcm_24000")]
+                    req = URLRequest(url: url.url!)
+                    req.httpMethod = "POST"
+                    req.setValue(key, forHTTPHeaderField: "xi-api-key")
+                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "model_id": model])
+                }
                 req.timeoutInterval = 15
-                req.setValue(key, forHTTPHeaderField: "xi-api-key")
-                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "model_id": model])
                 let started = Date()
                 do {
                     let (bytes, response) = try await URLSession.shared.bytes(for: req)
@@ -112,6 +151,7 @@ enum ElevenLabs {
                         var detail = Data()
                         for try await b in bytes { detail.append(b); if detail.count >= 300 { break } }
                         debugLog("elevenlabs: HTTP \(status) \(String(decoding: detail, as: UTF8.self))")
+                        if snart { SnartAccount.report(status: status, data: detail) }
                         throw status == 401 ? LingClient.Failure.invalidKey : LingClient.Failure.http(status)
                     }
                     // Handed on in 0.1 s pieces so playback starts with the first.

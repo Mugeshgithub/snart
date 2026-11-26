@@ -208,6 +208,8 @@ final class LingClient: ObservableObject {
     var key: String? {
         if hideKey { return nil }
         let c = config()
+        // Signed in to Snart: the session token, never one of the user's keys.
+        if c.provider.id == .snart { return SnartAccount.token }
         if c.provider.id == .custom {
             guard let base = c.base else { return nil }
             return AIKey.read(c.provider.id.rawValue) ?? (AIProvider.isNearby(base.absoluteString) ? "" : nil)
@@ -355,6 +357,10 @@ final class LingClient: ObservableObject {
             case .openai, .anthropic:
                 _ = try await get("models", key: key)
                 r.pass(upTo: .key, seconds: Date().timeIntervalSince(started))
+            case .snart:
+                // The account itself: the server picks the model, so there is nothing more to prove.
+                _ = try await get("me", key: key)
+                r.pass(upTo: .text, seconds: Date().timeIntervalSince(started))
             case .zenmux:
                 var body: [String: Any] = ["model": c.textModel, "messages": [["role": "user", "content": "hi"]]]
                 c.shape(&body, maxTokens: 1)
@@ -392,7 +398,7 @@ final class LingClient: ObservableObject {
         } catch {
             r.fail(.reach, .unreachable)
         }
-        if r.failure == nil, c.provider.id != .ling {
+        if r.failure == nil, c.provider.id != .ling, c.provider.id != .snart {
             await fetchCatalog()
             // A model the service no longer lists fails here, before a meeting finds out. One a real
             // sentence just went through exists whatever the list says (an alias, a name typed by hand).
@@ -977,7 +983,9 @@ final class LingClient: ObservableObject {
         // Claude speaks the Messages API, not chat completions: the request and its answer are
         // converted here, so every caller keeps one shape.
         let claude = Anthropic.serves(base) && path == "chat/completions"
-        var req = URLRequest(url: base.appendingPathComponent(claude ? "messages" : path))
+        // Snart's server takes the same chat body at its own path.
+        let snart = SnartServer.serves(base) && path == "chat/completions"
+        var req = URLRequest(url: base.appendingPathComponent(claude ? "messages" : snart ? "translate" : path))
         req.httpMethod = "POST"
         req.timeoutInterval = timeout
         req.httpBody = try JSONSerialization.data(withJSONObject: claude ? Anthropic.messages(from: body) : body)
@@ -1006,6 +1014,8 @@ final class LingClient: ObservableObject {
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
             if let beta = Anthropic.beta(for: req) { req.setValue(beta, forHTTPHeaderField: "anthropic-beta") }
         } else if !key.isEmpty { req.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        let snart = SnartServer.serves(req.url)
+        if snart { req.setValue(SnartDevice.current, forHTTPHeaderField: "X-Snart-Device") }
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         let data: Data
         let response: URLResponse
@@ -1018,6 +1028,8 @@ final class LingClient: ObservableObject {
             throw Failure.network
         }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        // Signed out on the server, or out of minutes: the account hears it from any call.
+        if snart, code != 200 { SnartAccount.report(status: code, data: data) }
         switch code {
         case 200: return data
         case 401, 403:
