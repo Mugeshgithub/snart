@@ -63,6 +63,8 @@ final class LiveSide {
     private var deliverSeq = 0
     private var ready: [Int: LiveEvent] = [:]
     private var history: [(source: String, translation: String)] = []
+    /// The phrase before, as said: a restart repeats its end.
+    private var lastSaid: String?
 
     init(mine: Bool, connector: LiveConnector, translate: @escaping (_ prompt: String) async throws -> String) {
         self.mine = mine
@@ -111,7 +113,8 @@ final class LiveSide {
         }
     }
 
-    static let chunkBytes = 3200   // 100 ms of 16 kHz 16-bit
+    /// 100 ms of 16 kHz 16-bit (50 ms measured no sooner partials, `liveChunk`).
+    nonisolated(unsafe) static var chunkBytes = 3200
 
     /// Frames go out in the order they were made: each send waits for the one before.
     private var lastSend: Task<Void, Never>?
@@ -195,6 +198,7 @@ final class LiveSide {
         if !mine, language != myRead() { lastLanguage = language }
         utteranceLanguage = nil
         utteranceText = ""
+        lastSaid = nil
     }
 
     /// The side's own language as a hint: what it last spoke, else the pair's.
@@ -202,7 +206,11 @@ final class LiveSide {
 
     // MARK: Phrases
 
-    private func phraseReady(_ phrase: String) {
+    private func phraseReady(_ said: String) {
+        // Clean: repeats left out here, before translating (the subtitle shows it cleaned too).
+        let phrase = style() == .clean ? LiveTranslate.withoutRepeats(said, after: lastSaid) : said
+        lastSaid = said
+        guard !phrase.isEmpty else { return }
         let language = utteranceLanguage ?? LiveLanguage.guess(utteranceText.isEmpty ? phrase : utteranceText, hint: hint)
         utteranceLanguage = language
         emit(.phrase(phrase, language: language))
@@ -218,7 +226,8 @@ final class LiveSide {
         Task { [weak self] in
             let reply = try? await self?.translate(prompt)
             guard let self else { return }
-            let out = reply.map(LiveTranslate.cleaned).flatMap { $0.isEmpty ? nil : $0 }
+            // A remark about the text instead of a translation is never spoken.
+            let out = reply.map(LiveTranslate.cleaned).flatMap { $0.isEmpty || LiveTranslate.isRemark($0, phrase: phrase) ? nil : $0 }
             if let out { self.history.append((phrase, out)) ; if self.history.count > 8 { self.history.removeFirst() } }
             self.deliver(seq, .translated(source: phrase, translation: out, language: language, target: target))
         }

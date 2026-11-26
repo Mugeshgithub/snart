@@ -40,7 +40,9 @@ enum LiveLanguage {
     /// The language of `text`, judged on this Mac. `hint`: the side's last language, taken when
     /// the text says too little (a two-word phrase).
     static func guess(_ text: String, hint: String) -> String {
-        if text.unicodeScalars.contains(where: { (0x0B80...0x0BFF).contains($0.value) }) { return "ta" }
+        // Tamil script; or Devanagari, which the realtime model writes spoken Tamil in at times
+        // (measured on Tanglish), Hindi not being one of the five.
+        if text.unicodeScalars.contains(where: { (0x0B80...0x0BFF).contains($0.value) || (0x0900...0x097F).contains($0.value) }) { return "ta" }
         if isTanglish(text) { return "ta" }
         let r = NLLanguageRecognizer()
         r.languageConstraints = [.english, .french, .italian, .german, .tamil]

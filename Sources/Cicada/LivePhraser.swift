@@ -9,7 +9,7 @@ struct LivePhraser {
     /// Words of a partial transcript held back: the recognizer rewrites the last word or two.
     static let waitK = 2
     /// A phrase never runs longer than this before it is sent.
-    static let maxWords = 8
+    static let maxWords = 5
     /// A comma or a conjunction ends a phrase only once it has this many words ("So," alone isn't one).
     static let minWords = 3
     /// Quiet this long and what is left is sent, whatever its length.
