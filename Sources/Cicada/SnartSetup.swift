@@ -181,7 +181,7 @@ struct SetupView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label { Text(verbatim: "Sign in (free 30 min a month)") } icon: { Image(systemName: "person.crop.circle") }
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
-                        SnartSignIn(account: account, hint: "We email you a 6-digit code. Nothing to install.") { title, disabled, action in
+                        SnartSignIn(account: account, hint: "We email you a 6-digit code. No password, no keys.") { title, disabled, action in
                             AnyView(secondary(title, action: action).disabled(disabled).opacity(disabled ? 0.5 : 1))
                         }
                     }
