@@ -1,0 +1,131 @@
+// Copyright 2026 CognivexAI. Apache License 2.0.
+using Microsoft.Win32;
+
+namespace Cicada.App;
+
+/// Snart's sign-in mode, as on the Mac: an email and a 6-digit code instead of keys. Signed in,
+/// translation, Scribe and the voice go through Snart's server (LingClient and ElevenLabsClient
+/// read `Account`), and each meeting checks in every 30 s. Signed out, the user's own keys work
+/// exactly as before.
+sealed partial class Controller
+{
+    public readonly SnartAccount Account;
+    readonly MeetingBeats beats;
+    /// The minutes ran out during this meeting: it ends once the sentence being spoken is done.
+    bool endingForMinutes;
+    DateTime refreshedAt;
+
+    /// Settings and the setup card re-render on this (the UI thread).
+    public event Action? AccountChanged;
+
+    /// HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid, the 64-bit view whatever this build is.
+    static string? MachineGuid()
+    {
+        try
+        {
+            using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var k = hive.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            return k?.GetValue("MachineGuid") as string;
+        }
+        catch (Exception e) { Log.Debug($"account: no machine guid {e.GetType().Name}"); return null; }
+    }
+
+    void WireAccount()
+    {
+        Account.Changed += () => { Changed(); Dispatch.BeginInvoke(() => AccountChanged?.Invoke()); };
+        Account.SignedOutByServer += () => Dispatch.BeginInvoke(() =>
+        {
+            beats.Stop();
+            Ling.KeyChanged();
+            if (Ling.HasKey) _ = Ling.Check();
+            Toast("Signed out of Snart", "Sign in again in Settings, or use your own keys.", ShowAISettings);
+        });
+        Account.UsedUp += () => Dispatch.BeginInvoke(MinutesUsedUp);
+        // Back from the browser (an hour bought, Pro started): read the minutes again.
+        application.Activated += (_, _) => RefreshAccount();
+    }
+
+    /// Reads the plan and minutes again, at most every 30 s.
+    public void RefreshAccount()
+    {
+        if (!Account.SignedIn || (DateTime.UtcNow - refreshedAt).TotalSeconds < 30) return;
+        refreshedAt = DateTime.UtcNow;
+        _ = Account.Refresh();
+    }
+
+    public Task<SnartAccount.Result> SendCode(string email) => Account.Start(email);
+
+    public async Task<SnartAccount.Result> SignIn(string email, string code)
+    {
+        var r = await Account.Verify(email, code);
+        if (r == SnartAccount.Result.SignedIn)
+        {
+            refreshedAt = DateTime.UtcNow;
+            Ling.KeyChanged();
+            _ = Ling.Check();
+        }
+        return r;
+    }
+
+    public async Task SignOut()
+    {
+        beats.Stop();
+        await Account.SignOut();
+        Ling.KeyChanged();
+        if (Ling.HasKey) _ = Ling.Check();
+        Changed();
+    }
+
+    /// What more minutes cost now: Pro for a free account, an hour for Pro.
+    public string UpgradeItem => Account.Info?.Pro == true ? "hour" : "pro";
+
+    /// Opens the server's checkout ("pro" or "hour") in the browser.
+    public async Task Buy(string item)
+    {
+        var url = await Account.Checkout(item);
+        if (url is null || !Open(url)) Toast("Couldn't open the checkout", "Check your connection and try again.");
+        refreshedAt = DateTime.MinValue;
+    }
+
+    /// The bubble's pill: only signed in, under 10 minutes, or out.
+    public string? MinutesPill => Account.SignedIn && Account.Info is { } info
+        ? Account.OutOfMinutes ? "Out of minutes" : info.SecondsLeft < SnartAccount.LowSeconds ? SnartAccount.Left(info.SecondsLeft) + " left" : null
+        : null;
+
+    /// Out of minutes at the start: read them again (an hour may have been bought), then start or say so.
+    async Task StartAfterRefresh(IAudioSource source)
+    {
+        await Account.Refresh();
+        if (!Account.OutOfMinutes) { StartListening(source); return; }
+        Toast("No minutes left this month", Account.Info?.Pro == true ? "Buy an hour to keep going." : "Upgrade to Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
+        ShowNotes();
+    }
+
+    void MeetingStarted()
+    {
+        endingForMinutes = false;
+        if (Account.SignedIn) beats.Start();
+    }
+
+    void MeetingStopped() => beats.Stop();
+
+    /// The minutes are used up: nothing is cut. The sentence being spoken finishes, then the
+    /// meeting ends as if the user had ended it, and the bubble and a notification offer more.
+    void MinutesUsedUp()
+    {
+        Changed();
+        if (!Listen.Listening || endingForMinutes) return;
+        endingForMinutes = true;
+        beats.Stop();
+        Log.Debug("account: minutes used up, ending the meeting after the current sentence");
+        Toast("Your minutes are used up", Account.Info?.Pro == true ? "Buy an hour to keep going." : "Upgrade to Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
+        _ = EndWhenQuiet();
+    }
+
+    async Task EndWhenQuiet()
+    {
+        // At most 30 s: a sentence never takes longer to say.
+        for (var i = 0; i < 120 && Speak.State is not (SpeakEngine.Phase.Idle or SpeakEngine.Phase.Failed); i++) await Task.Delay(250);
+        if (Listen.Listening) await StopListening();
+    }
+}

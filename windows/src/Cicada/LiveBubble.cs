@@ -17,7 +17,7 @@ sealed class LiveBubble : Window
     readonly TextBlock clockText = Ui.Text("", 12, Palette.Secondary, wrap: false);
     /// The red dot only while a meeting is being heard.
     readonly FrameworkElement liveDot = Ui.LiveDot(7);
-    readonly ContentControl body = new(), talk = new(), chip = new(), mode = new(), end = new();
+    readonly ContentControl body = new(), talk = new(), chip = new(), mode = new(), end = new(), pill = new();
     bool notes, renderQueued;
 
     static readonly SolidColorBrush Brand = new(Color.FromRgb(0x2F, 0x62, 0xE0));
@@ -51,7 +51,9 @@ sealed class LiveBubble : Window
         IsVisibleChanged += (_, _) => { if (IsVisible) clock.Start(); else clock.Stop(); };
 
         var head = new DockPanel { Margin = new Thickness(14, 12, 10, 6), LastChildFill = false };
-        var left = Ui.Row(8, AppIcon.Small(20), chip);
+        // Signed in and under 10 minutes: a tiny "12 min left" beside the pair (it fits the 360 px
+        // head with the clock and three buttons; nothing moves when it is absent).
+        var left = Ui.Row(8, AppIcon.Small(20), chip, pill);
         DockPanel.SetDock(left, Dock.Left);
         head.Children.Add(left);
         var right = Ui.Row(2,
@@ -111,6 +113,7 @@ sealed class LiveBubble : Window
         swap.Template = BeadTemplate();
         swap.Click += (_, _) => app.SetLanguages(st.Theirs, st.Mine);
         chip.Content = swap;
+        pill.Content = Pill();
         body.Content = notes ? Notes() : Lines();
         talk.Content = TalkLine();
         end.Content = app.Listen.Listening
@@ -122,12 +125,31 @@ sealed class LiveBubble : Window
         Tick();
     }
 
+    /// "12 min left", or "Out of minutes": a click opens the checkout (Pro, or an hour on Pro).
+    UIElement? Pill()
+    {
+        if (app.MinutesPill is not { } text) return null;
+        var out_ = app.Account.OutOfMinutes;
+        var b = new Button
+        {
+            Content = Ui.Text(text, 11, out_ ? Palette.WarnIcon : Palette.Secondary, wrap: false),
+            Padding = new Thickness(8, 2, 8, 3), Background = Bead, BorderBrush = Palette.StrokeSoft, BorderThickness = new Thickness(0.8),
+            Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center, ToolTip = out_ ? "Get more minutes" : "Minutes left this month",
+        };
+        b.Template = BeadTemplate();
+        b.Click += (_, _) => _ = app.Buy(app.UpgradeItem);
+        System.Windows.Automation.AutomationProperties.SetName(b, text);
+        return b;
+    }
+
     static ControlTemplate BeadTemplate()
     {
         var border = new FrameworkElementFactory(typeof(Border));
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(14));
         border.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
         border.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
         border.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
         return new ControlTemplate(typeof(Button)) { VisualTree = border };
     }
@@ -139,7 +161,9 @@ sealed class LiveBubble : Window
         var lines = s?.Lines.TakeLast(3).ToList() ?? [];
         if (lines.Count == 0)
         {
-            var hint = app.Listen.Listening ? $"Listening for {Ui.TargetName(app.Settings.Theirs)}…" : "Press ▶ to start listening, then start your call.";
+            var hint = app.Listen.Listening ? $"Listening for {Ui.TargetName(app.Settings.Theirs)}…"
+                : app.Account.SignedIn && app.Account.OutOfMinutes ? "Your minutes for this month are used up."
+                : "Press ▶ to start listening, then start your call.";
             return Ui.Text(hint, 13, Palette.Secondary);
         }
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
