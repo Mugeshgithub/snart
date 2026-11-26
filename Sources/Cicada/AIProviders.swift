@@ -56,14 +56,14 @@ struct AIProvider: Identifiable, Equatable {
     static let anthropic = AIProvider(
         id: .anthropic, name: "Anthropic", base: URL(string: "https://api.anthropic.com/v1/"),
         site: URL(string: "https://console.anthropic.com/settings/keys"),
-        textModels: [Model(id: "claude-opus-5-5", note: L("最准")), Model(id: "claude-haiku-5-5", note: L("最快、最省"))],
+        textModels: [Model(id: "claude-haiku-5-5", note: L("最快、最省")), Model(id: "claude-opus-5-5", note: L("最准"))],
         voiceModels: [], voices: [], clones: false, hearsAudio: false, spacing: 0.1)
 
     static let openrouter = AIProvider(
         id: .openrouter, name: "OpenRouter", base: URL(string: "https://openrouter.ai/api/v1/"),
         site: URL(string: "https://openrouter.ai/settings/keys"),
-        textModels: [Model(id: "anthropic/claude-opus-5.5", note: L("最准")),
-                     Model(id: "anthropic/claude-haiku-5.5", note: L("最快、最省"))],
+        textModels: [Model(id: "anthropic/claude-haiku-5.5", note: L("最快、最省")),
+                     Model(id: "anthropic/claude-opus-5.5", note: L("最准"))],
         voiceModels: [Model(id: "google/gemini-3.8-flash-tts", note: L("效果和价格最均衡")),
                       Model(id: "google/gemini-3.8-flash-lite-tts", note: L("更省"))],
         voices: gemini, clones: false, hearsAudio: false, spacing: 0.1)
