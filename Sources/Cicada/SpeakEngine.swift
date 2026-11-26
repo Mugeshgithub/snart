@@ -219,7 +219,22 @@ final class SpeakEngine {
     private var handsFreeInput: AudioObjectID?
     private var handsFreeTimer: Timer?
     /// Sentences heard, waiting for the one before them to be translated.
-    private var segments: [(buffers: [AVAudioPCMBuffer], start: Date, end: Date)] = []
+    /// `cut`: the piece was cut while you were still talking (a long answer).
+    private var segments: [(buffers: [AVAudioPCMBuffer], start: Date, end: Date, cut: Bool)] = []
+    /// This press is a piece cut mid-answer: it may end mid-sentence (`PieceText`).
+    private var pressCut = false
+    /// Words of a cut piece after its last sentence end, sent with the next piece.
+    private var handsFreeCarry = ""
+    /// Your hands-free turn: when it began, whether it has ended (pieces may still be on their way),
+    /// and when its last translated piece finished playing. For "Keep the line alive".
+    private var turnStart: Date?
+    private var turnEnding = false
+    private var lastPiece: Date?
+    private var keeper = LineKeeper()
+    private var lineTimer: Timer?
+    /// Fillers in your voice by language, quieter than speech, made once.
+    private var fillers: [String: Data] = [:]
+    private var fetchingFiller: Set<String> = []
     /// Only touched on `micQueue`.
     private nonisolated(unsafe) var detector = HandsFreeDetector()
     private nonisolated(unsafe) var recent: [AVAudioPCMBuffer] = []
@@ -247,6 +262,17 @@ final class SpeakEngine {
     func refreshHandsFree() {
         let want = handsFree && settings.speakEnabled && echoCancel && analyzerFormat != nil ? echoInput : nil
         if let d = handsFreeInput, want != d || !voiceMic.serves("handsfree", input: d) { stopHandsFree() }
+        let pause = settings.handsFreePause
+        micQueue.sync { detector.tuning.hangover = pause }
+        if handsFree, lineTimer == nil {
+            lineTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keepLineAlive() }
+            }
+        } else if !handsFree {
+            lineTimer?.invalidate()
+            lineTimer = nil
+            fillers = [:]   // the voice may change before next time
+        }
         if handsFree, handsFreeTimer == nil {
             handsFreeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshHandsFree() }
@@ -333,13 +359,19 @@ final class SpeakEngine {
     }
 
     private func voiceBegan() {
+        if turnStart == nil || (turnEnding && segments.isEmpty && phase == .idle) {
+            turnStart = Date()
+            lastPiece = nil
+        }
+        turnEnding = false
         onWarm?()
         if phase == .idle { onLive?(.listening, "", "") }
     }
 
     private func voiceEnded(_ buffers: [AVAudioPCMBuffer], start: Date, cut: Bool) {
         debugLog(String(format: "hands-free: sentence of %.1f s%@", Date().timeIntervalSince(start), cut ? " (cut, still talking)" : ""))
-        segments.append((buffers, start, Date()))
+        segments.append((buffers, start, Date(), cut))
+        if !cut { turnEnding = true }
         nextSegment()
     }
 
@@ -352,6 +384,7 @@ final class SpeakEngine {
             return
         }
         let s = segments.removeFirst()
+        pressCut = s.cut
         pressStarted = s.start
         pressPlain = false
         pressHandsFree = true
@@ -784,6 +817,20 @@ final class SpeakEngine {
             let heard = await (early ?? startMing()).value
             debugLog("speak: on-device heard \(text.count) chars, Ming \(heard.map { "\($0.original.count)" } ?? "-") chars")
             if let heard { text = heard.original }
+            // A long answer in pieces: the words a cut piece ended on after its last sentence go
+            // with the next one, so no piece stops mid-sentence when a sentence end was near.
+            if pressHandsFree, heard == nil {
+                let joined = PieceText.joined(carry: handsFreeCarry, text)
+                handsFreeCarry = ""
+                if pressCut {
+                    let (send, carry) = PieceText.split(joined)
+                    if !carry.isEmpty { debugLog("hands-free: \(carry.count) chars after the last sentence end wait for the next piece") }
+                    text = send
+                    handsFreeCarry = carry
+                } else {
+                    text = joined
+                }
+            }
             // A good stretch of voice the model for your language barely understood: most likely you
             // spoke another one (Tamil with English chosen). Said once, so you can switch.
             if heard == nil, voiced >= Self.misheardVoiced, Double(text.count) / voiced < 4 { onMisheard?() }
@@ -864,6 +911,7 @@ final class SpeakEngine {
             phase = .speaking
             onLive?(.speaking, text, translated)
             await speak(translated, language: to, route: route)
+            if pressHandsFree { lastPiece = max(Date(), streamPlayEnd) }
             if let probe {
                 probe.firstAudioAt = firstAudioAt
                 probe.voice = lastVoice
@@ -1047,6 +1095,49 @@ final class SpeakEngine {
         }
         debugLog("spoke ming \(count) chunks to \(device?.name ?? "default output") first audio \(String(format: "%.2f", firstAt ?? 0)) s, ran dry \(dry)")
         return true
+    }
+
+    // MARK: Keep the line alive
+
+    /// Every quarter second while hands-free: a long answer whose last piece has played and whose
+    /// next isn't ready for `LineKeeper.gap` s gets one quiet filler in your voice.
+    private func keepLineAlive() {
+        // The turn is over once nothing is left to send.
+        if turnEnding, segments.isEmpty, phase == .idle, turnStart != nil, Date() > streamPlayEnd {
+            turnStart = nil
+            lastPiece = nil
+        }
+        let to = targetCode
+        guard keeper.shouldFill(now: Date(), enabled: settings.keepLineAlive, live: liveMic != nil,
+                                speaking: phase == .speaking || Date() < streamPlayEnd, turnStart: turnStart, lastPiece: lastPiece) else {
+            // Made ahead, so the first one isn't late.
+            if settings.keepLineAlive, turnStart != nil, fillers[to] == nil { fetchFiller(to) }
+            return
+        }
+        guard let pcm = fillers[to] else { fetchFiller(to); return }
+        debugLog("hands-free: still talking, a filler keeps the line alive")
+        let stream = AsyncThrowingStream<Data, Error> { $0.yield(pcm); $0.finish() }
+        Task { _ = await speakStream(stream, device: outputDevice(), drain: false) }
+    }
+
+    /// The filler in your voice, at half the level of speech: only a voice that streams PCM (yours
+    /// on ElevenLabs, Ming's); the Mac's own voice saying "um" would sound like a glitch.
+    private func fetchFiller(_ language: String) {
+        guard !fetchingFiller.contains(language), case .stream(let make, _)? = route?(language) else { return }
+        fetchingFiller.insert(language)
+        Task {
+            var data = Data()
+            do { for try await chunk in make(LineKeeper.filler(language)) { data.append(chunk) } } catch {}
+            fetchingFiller.remove(language)
+            guard data.count > 4800 else { return }
+            data.withUnsafeMutableBytes { raw in
+                for i in raw.bindMemory(to: Int16.self).indices {
+                    let p = raw.bindMemory(to: Int16.self)
+                    p[i] = Int16(littleEndian: Int16(Int16(littleEndian: p[i]) / 2))
+                }
+            }
+            fillers[language] = data
+        }
     }
 
     /// Live mode's voice: one stream for the whole meeting, phrases queued behind each other on the
