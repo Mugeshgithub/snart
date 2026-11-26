@@ -156,7 +156,7 @@ public sealed class NotesEngine
             // the meeting until, about an hour in, it was cut off at max_tokens or fell into a loop and
             // the notes stopped updating. The final pass still rewrites everything once.
             int frozen = final || fresh ? 0 : Math.Max(0, baseNotes.Topics.Count - EditableTopics);
-            var prompt = Prompt(baseNotes, lines, from, lang, final, names, frozen);
+            var prompt = Prompt(baseNotes, lines, from, lang, final, names, frozen, budget: ling.PromptBudget);
             var next = final ? await LongFinal(lines, names, lang, startedAt) : null;
             for (int attempt = 1; next is null && attempt <= (final || fresh ? 2 : 1); attempt++)
             {
@@ -245,7 +245,9 @@ public sealed class NotesEngine
     /// null when a step fails: the caller then makes one pass over the whole transcript, as before.
     async Task<MeetingNotes?> LongFinal(List<TranscriptLine> lines, IReadOnlyDictionary<int, string>? names, string lang, double startedAt)
     {
-        var parts = Parts(lines);
+        // Signed in, Snart's server takes at most ~30,000 characters a request: a part that would be
+        // over is split again by size, so the final notes still cover every line.
+        var parts = ling.PromptBudget is { } budget ? Fit(Parts(lines), lines, budget) : Parts(lines);
         if (parts.Count <= 1) return null;
         var started = DateTime.UtcNow;
         var times = lines.Select(l => l.T).ToList();
@@ -255,7 +257,7 @@ public sealed class NotesEngine
             catch (Exception e) { Log.Debug($"notes: long final call failed {e.Message}"); return null; }
         }
         var replies = await Task.WhenAll(parts.Select((r, i) =>
-            Ask(Prompt(new MeetingNotes(), lines.Take(r.End.Value).ToList(), r.Start.Value, lang, final: true, names, part: (i + 1, parts.Count)),
+            Ask(Prompt(new MeetingNotes(), lines.Take(r.End.Value).ToList(), r.Start.Value, lang, final: true, names, part: (i + 1, parts.Count), budget: ling.PromptBudget),
                 $"Write the notes for this part. Write them in {lang}.")));
         var notes = new List<string>();
         var topics = new List<NoteTopic>();
@@ -382,8 +384,11 @@ public sealed class NotesEngine
     // MARK: Prompt (Notes.swift › prompt, word for word)
 
     /// `part`: in a long meeting's final pass, which part `from..lines.Count` is (1-based, of `Of`).
+    /// `budget` (signed in: Snart's server takes ~30,000 characters a request): over it, the oldest
+    /// transcript lines are left out first, whole lines only; the instructions and the current notes
+    /// always stay. Null (the user's own keys): everything, as before.
     public static string Prompt(MeetingNotes notes, IReadOnlyList<TranscriptLine> lines, int from, string language, bool final,
-                                IReadOnlyDictionary<int, string>? names = null, int frozen = 0, (int Index, int Of)? part = null)
+                                IReadOnlyDictionary<int, string>? names = null, int frozen = 0, (int Index, int Of)? part = null, int? budget = null)
     {
         var numbers = SpeakerLabels.Voices ? SpeakerLabels.Numbers(lines) : [];
         string Line(int i)
@@ -407,27 +412,53 @@ public sealed class NotesEngine
                    + string.Join("\n", notes.Topics.Take(frozen).Select(t => $"- {Languages.Clock(t.Start)} {t.Title}: {t.Summary}")) + "\n\n";
             p += $"Current notes (JSON{(frozen > 0 ? ", latest topics only" : "")}):\n{current}\n\n";
         }
-        if (context < from) p += "Already covered (context only):\n" + string.Join("\n", Enumerable.Range(context, from - context).Select(Line)) + "\n\n";
-        p += $"{(final ? "Transcript" : "New lines")} (id, mm:ss, speaker 对方=the other side / 你=me / a name or 说话人N=one person on the other side, told apart by voice and possibly wrong / 未识别=someone on the other side not identified, text). Speech recognition makes mistakes, often in names: correct them from context, and write a public figure's name as the news spells it.\n";
-        p += string.Join("\n", Enumerable.Range(from, lines.Count - from).Select(Line));
-        // The model splits too eagerly when only told how long a topic should be: say plainly
-        // whether this update may start one.
-        if (final && from < lines.Count)
+        var shown = Enumerable.Range(from, lines.Count - from).Select(Line).ToList();
+        var covered = Enumerable.Range(context, from - context).Select(Line).ToList();
+        var linesHead = $"{(final ? "Transcript" : "New lines")} (id, mm:ss, speaker 对方=the other side / 你=me / a name or 说话人N=one person on the other side, told apart by voice and possibly wrong / 未识别=someone on the other side not identified, text). Speech recognition makes mistakes, often in names: correct them from context, and write a public figure's name as the news spells it.\n";
+        string? left = null;
+        if (budget is { } most0)
         {
-            var span = lines[^1].T - lines[from].T;
-            int most = Math.Max(1, Math.Min(part is { } q ? PartTopics(q.Of) : MaxTopics, (int)(span / 180) + 1));
-            p += $"\n\nThis {(part is null ? "meeting" : "part")} ran {Languages.Clock(span)}: use at most {most} topic{(most == 1 ? "" : "s")}.";
+            // What stays whatever happens: the instructions, the current notes, the closing rules.
+            var room = most0 - p.Length - linesHead.Length - Tail().Length - 200;
+            int total = shown.Sum(x => x.Length + 1) + covered.Sum(x => x.Length + 1);
+            if (total > room)
+            {
+                // The context goes first, then the oldest new lines; the newest are what matter.
+                covered.Clear();
+                int keep = 0, used = 0;
+                for (int i = shown.Count - 1; i >= 0 && used + shown[i].Length + 1 <= room; i--) { used += shown[i].Length + 1; keep++; }
+                int dropped = shown.Count - keep;
+                shown = shown.Skip(dropped).ToList();
+                if (dropped > 0) left = $"({dropped} earlier line{(dropped == 1 ? "" : "s")} left out to keep this request short.)\n";
+            }
         }
-        else if (!final && notes.Topics.Count > 0 && lines.Count > 0 && lines[^1].T - notes.Topics[^1].Start < 120)
+        if (covered.Count > 0) p += "Already covered (context only):\n" + string.Join("\n", covered) + "\n\n";
+        p += linesHead + (left ?? "");
+        p += string.Join("\n", shown);
+        return p + Tail();
+
+        string Tail()
         {
-            var topic = notes.Topics[^1];
-            p += $"\n\nThe current topic \"{topic.Title}\" started at {Languages.Clock(topic.Start)}, under 2 minutes ago: do not start a new topic in this update; add the new lines to it.";
+            var t = "";
+            // The model splits too eagerly when only told how long a topic should be: say plainly
+            // whether this update may start one.
+            if (final && from < lines.Count)
+            {
+                var span = lines[^1].T - lines[from].T;
+                int most = Math.Max(1, Math.Min(part is { } q ? PartTopics(q.Of) : MaxTopics, (int)(span / 180) + 1));
+                t += $"\n\nThis {(part is null ? "meeting" : "part")} ran {Languages.Clock(span)}: use at most {most} topic{(most == 1 ? "" : "s")}.";
+            }
+            else if (!final && notes.Topics.Count > 0 && lines.Count > 0 && lines[^1].T - notes.Topics[^1].Start < 120)
+            {
+                var topic = notes.Topics[^1];
+                t += $"\n\nThe current topic \"{topic.Title}\" started at {Languages.Clock(topic.Start)}, under 2 minutes ago: do not start a new topic in this update; add the new lines to it.";
+            }
+            else if (!final && notes.Topics.Count == 0)
+            {
+                t += "\n\nThese are the first lines: make one topic.";
+            }
+            return t + "\n\n" + Format(language, numbers.Count > 0, final, frozen);
         }
-        else if (!final && notes.Topics.Count == 0)
-        {
-            p += "\n\nThese are the first lines: make one topic.";
-        }
-        return p + "\n\n" + Format(language, numbers.Count > 0, final, frozen);
     }
 
     /// The reply's JSON shape and the rules for its contents.
@@ -496,6 +527,30 @@ public sealed class NotesEngine
         }
         bounds.Add(lines.Count);
         return bounds.Zip(bounds.Skip(1), (a, b) => a..b).ToList();
+    }
+
+    /// Room the instructions and rules take in a part's request, beside its transcript lines.
+    public const int PromptOverhead = 6000;
+
+    /// `parts` split again wherever a part's lines would make a request over `budget` characters:
+    /// in order, every line in exactly one part, never one cut in half.
+    public static List<Range> Fit(List<Range> parts, IReadOnlyList<TranscriptLine> lines, int budget)
+    {
+        var room = Math.Max(2000, budget - PromptOverhead);
+        var fitted = new List<Range>();
+        foreach (var r in parts)
+        {
+            int start = r.Start.Value, size = 0;
+            for (int i = r.Start.Value; i < r.End.Value; i++)
+            {
+                // The line as the prompt writes it: "[L123 1:02:03 说话人2] " and its text.
+                var length = lines[i].Shown.Length + 28;
+                if (size + length > room && i > start) { fitted.Add(start..i); start = i; size = 0; }
+                size += length;
+            }
+            if (r.End.Value > start) fitted.Add(start..r.End.Value);
+        }
+        return fitted;
     }
 
     /// Each part's share of the topics: the merge keeps them as they are, so every part has some.

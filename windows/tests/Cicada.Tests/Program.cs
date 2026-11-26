@@ -4423,7 +4423,7 @@ static class Tests
         answer = Answer(HttpStatusCode.BadRequest, "{\"error\":\"needs_consent\"}");
         Equal(SnartAccount.Result.NeedsConsent, (await account.CreateClone(file, true)).Result, "400 needs_consent");
         answer = Answer(HttpStatusCode.BadRequest, "{\"error\":\"bad_request\"}");
-        Equal(SnartAccount.Result.TooBig, (await account.CreateClone(file, true)).Result, "400 bad_request: too big");
+        Equal(SnartAccount.Result.EmptyRecording, (await account.CreateClone(file, true)).Result, "400 bad_request: empty");
         answer = Answer(HttpStatusCode.BadGateway, "{\"error\":\"clone_failed\"}");
         Equal(SnartAccount.Result.CloneFailed, (await account.CreateClone(file, true)).Result, "502 clone_failed");
         File.WriteAllBytes(file, new byte[SnartAccount.CloneMaxBytes + 1]);
@@ -4523,7 +4523,8 @@ static class Tests
         try { await foreach (var _ in eleven.Speech("Bonjour")) { } } catch (LingException e) { failed = e; }
         Equal(502, failed?.Status, "502 upstream fails the sentence");
         Check(account.SignedIn && !account.OutOfMinutes && account.ServiceBusy, "never a sign-out or the end of the minutes, just busy");
-        Equal("Snart's service is busy, try again in a moment.", SnartAccount.Say(SnartAccount.Result.ServiceBusy), "said calmly");
+        Equal("Snart's service is busy, try again soon.", SnartAccount.Say(SnartAccount.Result.ServiceBusy), "said calmly, as on the Mac");
+        Equal("Snart is in use on another computer.", SnartAccount.Say(SnartAccount.Result.MeetingOpen), "in use elsewhere, as on the Mac");
     }
 
     public static async Task HearSendsOnlyShort16kMonoWavs()
@@ -4676,14 +4677,80 @@ static class Tests
         File.WriteAllBytes(file, Wav.Bytes(new short[16000]));
         answers.Enqueue(Answer(HttpStatusCode.TooManyRequests, "{\"error\":\"too_many\"}"));
         Equal(SnartAccount.Result.CloneLimit, (await account.CreateClone(file, true)).Result, "3 a day");
-        Check(SnartAccount.Say(SnartAccount.Result.CloneLimit).Contains("3 voices a day"), "said");
+        Check(SnartAccount.Say(SnartAccount.Result.CloneLimit).StartsWith("That's the most voices for today"), "said, as on the Mac");
         answers.Enqueue(Answer(HttpStatusCode.Conflict, "{\"error\":\"busy\"}"));
         answers.Enqueue(Answer(HttpStatusCode.OK, "{\"cloneVoiceId\":\"c9\"}"));
         Equal((SnartAccount.Result.Created, "c9"), await account.CreateClone(file, true), "busy: waited once, then made");
+        answers.Enqueue(Answer(HttpStatusCode.Conflict, "{\"error\":\"busy\"}"));
+        answers.Enqueue(Answer(HttpStatusCode.Conflict, "{\"error\":\"busy\"}"));
+        Equal(SnartAccount.Result.CloneBusy, (await account.CreateClone(file, true)).Result, "still busy: said, not looped");
         answers.Enqueue(Answer(HttpStatusCode.RequestEntityTooLarge, "{\"error\":\"too_large\"}"));
         Equal(SnartAccount.Result.TooBig, (await account.CreateClone(file, true)).Result, "413 too_large");
         answers.Enqueue(Answer(HttpStatusCode.BadGateway, "{\"error\":\"upstream\"}"));
         Equal(SnartAccount.Result.ServiceBusy, (await account.CreateClone(file, true)).Result, "502 upstream: busy, not failed");
         File.Delete(file);
+    }
+
+    // MARK: Snart notes within the server's request size
+
+    /// Three hours of talk, a line every 4 s, each about 120 characters.
+    static List<TranscriptLine> ThreeHours() => Enumerable.Range(0, 3 * 3600 / 4).Select(i => new TranscriptLine
+    {
+        Id = $"l{i}", T = i * 4, Speaker = i % 3 == 0 ? "me" : "them", SrcLang = "en",
+        Src = $"Line {i}: we went over the plan for the next release, the budget, and who calls the supplier on Monday.",
+    }).ToList();
+
+    public static void NotesStayUnderTheServersLimitWhenSignedIn()
+    {
+        var lines = ThreeHours();
+        var notes = new MeetingNotes { Summary = "Release planning.", Topics = [new NoteTopic { Start = 0, Title = "Budget", Summary = "The budget was agreed." }] };
+        // Notes that failed all meeting long: the next live update covers everything from line 0.
+        var p = NotesEngine.Prompt(notes, lines, 0, "English", final: false, budget: LingClient.SnartPromptChars);
+        Check(p.Length <= LingClient.SnartPromptChars, $"under the budget: {p.Length}");
+        Check(p.Contains(lines[^1].Src) && !p.Contains(lines[0].Src + "\n"), "the newest lines kept, the oldest left out");
+        Check(p.Contains("Release planning.") && p.Contains("Return the full notes as one JSON object"), "instructions and current notes kept");
+        Check(Regex.Matches(p, @"\[L\d+ [\d:]+ [^\]]+\] Line (\d+): .*?Monday\.").Count > 100, "whole lines only");
+        Check(p.Contains("earlier lines left out"), "says lines were left out");
+        Check(!Regex.IsMatch(p, @"\] Line \d+: we went over(?!.*Monday\.)"), "no line cut in half");
+
+        var final = NotesEngine.Prompt(new MeetingNotes(), lines, 0, "English", final: true, budget: LingClient.SnartPromptChars);
+        Check(final.Length <= LingClient.SnartPromptChars, "a final pass too");
+
+        // The user's own keys: nothing changes.
+        var own = NotesEngine.Prompt(notes, lines, 0, "English", final: false);
+        Check(own.Length > 200_000 && own.Contains(lines[0].Src) && own.Contains(lines[^1].Src) && !own.Contains("left out"), "every line, as before");
+        Equal(NotesEngine.Prompt(notes, lines.Take(30).ToList(), 0, "English", final: false), NotesEngine.Prompt(notes, lines.Take(30).ToList(), 0, "English", final: false, budget: LingClient.SnartPromptChars), "a short meeting: the same prompt either way");
+
+        // The final pass is split by size too, so the notes still cover every line.
+        var parts = NotesEngine.Fit(NotesEngine.Parts(lines), lines, LingClient.SnartPromptChars);
+        Check(parts.Count > NotesEngine.Parts(lines).Count, $"more parts than by time alone: {parts.Count}");
+        Equal(0, parts[0].Start.Value, "from the first line");
+        Equal(lines.Count, parts[^1].End.Value, "to the last");
+        Check(parts.Zip(parts.Skip(1)).All(x => x.First.End.Value == x.Second.Start.Value), "in order, nothing skipped or twice");
+        foreach (var r in parts)
+        {
+            var part = NotesEngine.Prompt(new MeetingNotes(), lines.Take(r.End.Value).ToList(), r.Start.Value, "English", final: true, part: (1, parts.Count), budget: LingClient.SnartPromptChars);
+            Check(part.Length <= LingClient.SnartPromptChars && !part.Contains("left out"), $"each part fits whole: {part.Length}");
+        }
+    }
+
+    public static async Task SignedInNotesRequestsFitTheServer()
+    {
+        var bodies = new List<string>();
+        var server = new SnartServer((route, body) =>
+        {
+            if (route == "POST /api/translate") { lock (bodies) bodies.Add(body); return Reply("{\"summary\":\"ok\",\"topics\":[]}"); }
+            return Answer(HttpStatusCode.OK, MeFree);
+        });
+        var account = Account(server, "tok-notes");
+        var ling = new LingClient(new AIKey(new PlainProtector()), server, () => new AppSettings().AIConfig()) { Account = account };
+        Equal(LingClient.SnartPromptChars, ling.PromptBudget, "signed in: a budget");
+        var p = NotesEngine.Prompt(new MeetingNotes(), ThreeHours(), 0, "English", final: false, budget: ling.PromptBudget);
+        await ling.Chat(p, "Update the notes. Write them in English.", Priority.Notes, json: true, maxTokens: 6000);
+        var sent = JsonNode.Parse(bodies.Single())!;
+        var chars = sent["messages"]!.AsArray().Sum(m => m!["content"]!.GetValue<string>().Length);
+        Check(chars <= 32000, $"under 32,000 characters: {chars}");
+        Check(sent["messages"]!.AsArray().Count <= 40, "under 40 messages");
+        Equal(null, new LingClient(new AIKey(new PlainProtector()), server, () => new AppSettings().AIConfig()).PromptBudget, "own keys: no budget");
     }
 }

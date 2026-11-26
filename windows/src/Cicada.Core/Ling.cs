@@ -204,6 +204,11 @@ public sealed class LingClient
     bool ViaServer => Account is { SignedIn: true };
 
     public AIConfig Config => ViaServer ? Account!.Config : config();
+
+    /// Signed in, Snart's server takes at most 32,000 characters (and 40 messages) a request: long
+    /// prompts (the notes) keep under this, oldest lines out first. Null with the user's own keys.
+    public int? PromptBudget => ViaServer ? SnartPromptChars : null;
+    public const int SnartPromptChars = 30000;
     public AIProvider Provider => Config.Provider;
 
     /// The key for the service in use. A custom service on this computer or the local network may need none: "".
