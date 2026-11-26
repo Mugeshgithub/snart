@@ -36,6 +36,13 @@ struct VoiceSettings: View {
                     PillMenu(value: Self.name(model.theirCode), options: Self.languages) { model.setLanguages(mine: model.myCode, theirs: $0) }
                 }
                 SettingsRow(title: "Hold to talk") { ShortcutField(model: model, role: .talk) }
+                // Where the translated voice goes: Snart's own virtual mic unless changed here.
+                SettingsRow(title: "Voice goes to", detail: "Pick the same device as the mic in your call app") {
+                    PillMenu(value: outputName, options: [("", automaticOutput)] + model.outputs.filter(\.isVirtualMic).map { ($0.uid, $0.name) }) {
+                        settings.speakOutput = $0
+                        model.applySystemMic()
+                    }
+                }
                 SettingsRow(title: "Try a sentence", detail: "Say one line and hear what they will hear, before a call") {
                     SoftButton("Try") { model.speakTestShown = true }
                         .disabled(model.virtualMic == nil)
@@ -57,6 +64,14 @@ struct VoiceSettings: View {
                 model.speakTestShown = false
             }
         }
+    }
+
+    /// "Automatic (BlackHole 2ch)": the device chosen when none is (`AudioDevices.preferredVirtual`).
+    private var automaticOutput: String {
+        AudioDevices.preferredVirtual(model.outputs, channels: AudioDevices.outputChannels).map { "Automatic (\($0.name))" } ?? "Automatic"
+    }
+    private var outputName: String {
+        model.outputs.first { !settings.speakOutput.isEmpty && $0.uid == settings.speakOutput }?.name ?? automaticOutput
     }
 
     static let languages = sourceLanguages.map { ($0.code, $0.name) }

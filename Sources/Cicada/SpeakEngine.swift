@@ -52,7 +52,7 @@ enum AudioDevices {
         }
     }
 
-    static var virtualMic: OutputDevice? { outputs().first(where: \.isVirtualMic) }
+    static var virtualMic: OutputDevice? { preferredVirtual(outputs(), channels: outputChannels) }
 
     static func name(_ device: AudioObjectID) -> String? { string(device, kAudioObjectPropertyName) }
 
@@ -894,7 +894,7 @@ final class SpeakEngine {
     func outputDevice() -> OutputDevice? {
         let all = AudioDevices.outputs()
         if let d = all.first(where: { $0.uid == settings.speakOutput }), d.isVirtualMic { return d }
-        return all.first(where: \.isVirtualMic)
+        return AudioDevices.preferredVirtual(all, channels: AudioDevices.outputChannels)
     }
 
     private func synthesize(_ text: String, language: String, voiceID: String?) async -> [AVAudioPCMBuffer] {
