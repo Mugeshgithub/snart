@@ -48,9 +48,23 @@ struct VoiceSettings: View {
                         .disabled(model.virtualMic == nil)
                 }
                 SettingsRow(title: "Hands-free", detail: "No key: it speaks for you after a short pause. Best with headphones.",
-                            divider: false) {
+                            divider: settings.speakHandsFree) {
                     Toggle("Hands-free", isOn: $settings.speakHandsFree)
                         .toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Palette.brand)
+                }
+                if settings.speakHandsFree {
+                    SettingsRow(title: "Pause before sending", detail: "How long a silence ends your turn") {
+                        PillMenu(value: Self.pauses.first { $0.0 == settings.handsFreePause }?.1 ?? "Normal (1.6 s)",
+                                 options: Self.pauses.map { (String($0.0), $0.1) }) {
+                            settings.handsFreePause = Double($0) ?? 1.6
+                            model.speak.refreshHandsFree()
+                        }
+                    }
+                    SettingsRow(title: "Keep the line alive", detail: "A quiet \u{201C}euh\u{2026}\u{201D} in your voice while a long answer is still coming",
+                                divider: false) {
+                        Toggle("Keep the line alive", isOn: $settings.keepLineAlive)
+                            .toggleStyle(.switch).labelsHidden().controlSize(.small).tint(Palette.brand)
+                    }
                 }
             }
             SettingsCard { liveRows }
@@ -73,6 +87,8 @@ struct VoiceSettings: View {
     private var outputName: String {
         model.outputs.first { !settings.speakOutput.isEmpty && $0.uid == settings.speakOutput }?.name ?? automaticOutput
     }
+
+    static let pauses: [(Double, String)] = [(0.8, "Short (0.8 s)"), (1.6, "Normal (1.6 s)"), (2.5, "Long (2.5 s)")]
 
     static let languages = sourceLanguages.map { ($0.code, $0.name) }
     static func name(_ code: String) -> String { sourceLanguages.first { $0.code == code }?.name ?? code }
