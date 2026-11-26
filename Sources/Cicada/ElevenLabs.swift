@@ -33,6 +33,15 @@ enum ElevenLabs {
         UserDefaults.standard.removeObject(forKey: "elevenVoice")
     }
 
+    /// Ready-made ElevenLabs voices that speak every language: the free plan's choice, and a
+    /// voice for anyone without a clone. Anything else in `elevenVoice` is the user's own clone.
+    static let stock: [(id: String, name: String)] = [
+        ("Xb7hH8MSUJpSbSDYk0k2", "Alice · female"), ("EXAVITQu4vr4xnSDxMaL", "Sarah · female"),
+        ("XrExE9yKIg1WjnnlVkGX", "Matilda · female"), ("nPczCjzI2devNBz1zQrb", "Brian · male"),
+        ("onwK4e9ZLuTAKqWW03F9", "Daniel · male"), ("TX3LPaxmHKxFdv7VOQHJ", "Liam · male"),
+    ]
+    static func isStock(_ voice: String?) -> Bool { stock.contains { $0.id == voice } }
+
     static var option: VoiceOption {
         VoiceOption(id: id, name: L("我的声音"), tags: ["ElevenLabs"], kind: .cloud("eleven"))
     }

@@ -14,6 +14,8 @@ struct VoiceSettings: View {
     /// Bumped on save so the card reads the stored key again.
     @State private var version = 0
     @State private var saved = false
+    /// "Your own clone" is picked: the Voice ID field shows.
+    @State private var ownClone = !(ElevenLabs.voice.map(ElevenLabs.isStock) ?? true)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -59,13 +61,19 @@ struct VoiceSettings: View {
         return ElevenLabs.configured && version >= 0 ? "Tamil is heard by ElevenLabs" : "Tamil needs your ElevenLabs key below"
     }
 
+    private static let clone = "clone"
+    private var voiceName: String {
+        if ownClone { return "Your own clone" }
+        return ElevenLabs.stock.first { $0.id == voice }?.name ?? "Choose a voice"
+    }
+
     private var eleven: some View {
         let ready = ElevenLabs.configured && version >= 0
         let changed = !key.isEmpty || voice.trimmingCharacters(in: .whitespaces) != (ElevenLabs.voice ?? "")
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Circle().fill(ready ? Palette.ok : Palette.placeholder).frame(width: 7, height: 7)
-                Text(ready ? L("对方听到你自己的声音") : L("填好 key 和 Voice ID，对方就听到你的声音"))
+                Text(ready ? (ElevenLabs.isStock(ElevenLabs.voice) ? "They hear you as \(voiceName.components(separatedBy: " · ")[0])" : L("对方听到你自己的声音")) : "Add your key and pick a voice")
                     .font(.system(size: 13)).foregroundStyle(Palette.ink)
                 Spacer()
                 if ready {
@@ -80,8 +88,18 @@ struct VoiceSettings: View {
                 SecureField(ready ? L("已保存 · 留空则不变") : "sk_…", text: $key)
             }
             HStack(spacing: 10) {
-                Text("Voice ID").font(.system(size: 12)).foregroundStyle(Palette.secondary).frame(width: 64, alignment: .leading)
-                TextField("Voice ID of your clone", text: $voice)
+                Text("Voice").font(.system(size: 12)).foregroundStyle(Palette.secondary).frame(width: 64, alignment: .leading)
+                PillMenu(value: voiceName, options: ElevenLabs.stock.map { ($0.id, $0.name) } + [(Self.clone, "Your own clone")]) { picked in
+                    ownClone = picked == Self.clone
+                    voice = ownClone ? (ElevenLabs.isStock(ElevenLabs.voice) ? "" : ElevenLabs.voice ?? "") : picked
+                }
+                Spacer()
+            }
+            if ownClone {
+                HStack(spacing: 10) {
+                    Text("Voice ID").font(.system(size: 12)).foregroundStyle(Palette.secondary).frame(width: 64, alignment: .leading)
+                    TextField("Voice ID of your clone", text: $voice)
+                }
             }
             HStack {
                 if saved && !changed { Text("已保存").font(.system(size: 12)).foregroundStyle(Palette.secondary) }
