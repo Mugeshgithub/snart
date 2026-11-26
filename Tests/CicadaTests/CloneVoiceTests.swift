@@ -24,6 +24,7 @@ extension SnartAccountTests {
         #expect(r.value(forHTTPHeaderField: "Content-Type") == "multipart/form-data; boundary=B")
         let body = String(decoding: r.httpBody ?? Data(), as: UTF8.self)
         #expect(body.contains("--B\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\nyes\r\n"))
+        #expect(body.contains("name=\"consentVersion\"\r\n\r\n2026-11-27\r\n"))
         #expect(body.contains("name=\"file\"; filename=\"voice.m4a\"\r\nContent-Type: audio/mp4\r\n\r\n"))
         #expect(body.hasSuffix("\r\n--B--\r\n"))
         #expect(r.httpBody?.range(of: audio) != nil)
@@ -124,7 +125,7 @@ extension SnartAccountTests {
         #expect(account.pickedVoice == ElevenLabs.stock[1].id)
         // Too large never leaves the Mac.
         SnartStub.reset { _ in (200, "{}") }
-        #expect(await account.createClone(audio: Data(count: SnartAccount.maxCloneBytes + 1)) == .badRequest)
+        #expect(await account.createClone(audio: Data(count: SnartAPI.maxCloneBytes + 1)) == .tooLarge)
         #expect(SnartStub.seen.isEmpty)
     }
 

@@ -51,6 +51,12 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
     init() {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("snart-key-\(UUID().uuidString)")
         AIKey.folderOverride = folder
+        // Paid calls check in through the shared account: never the real network, a fresh meeting.
+        SnartAccount.shared.session = SnartStub.session
+        SnartAccount.shared.meter = MeetingMeter()
+        SnartAccount.shared.staleMeeting = nil
+        SnartAccount.slowDownWait = 0.01
+        SnartAccount.meetingOpenWait = 0.01
     }
 
     private func json(_ data: Data?) -> [String: Any] {
@@ -134,12 +140,14 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
     @Test func translationGoesToTheServerWithTheToken() async throws {
         AIKey.save("session-token", SnartAccount.tokenFile)
         defer { AIKey.remove(SnartAccount.tokenFile) }
-        SnartStub.reset { _ in (200, LingStub.chatReply("Hello")) }
+        SnartStub.reset { path in path.hasSuffix("/beat") ? (200, #"{"secondsLeft":900}"#) : (200, LingStub.chatReply("Hello")) }
         let ling = LingClient()
         ling.session = SnartStub.session
         ling.config = { .snart }
         let out = try await ling.chat(content: "Bonjour", instruction: "Translate.", priority: .translate)
         #expect(out == "Hello")
+        // The meeting checks in before the first paid call.
+        #expect(SnartStub.seen.map(\.url.lastPathComponent) == ["beat", "translate"])
         let r = try #require(SnartStub.seen.last)
         #expect(r.url.absoluteString == SnartServer.api.absoluteString + "translate")
         #expect(r.headers["Authorization"] == "Bearer session-token")
@@ -250,31 +258,51 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
     @Test func beatsAtStartThenEvery30Seconds() {
         var m = MeetingMeter()
         let t0 = Date(timeIntervalSince1970: 1000)
-        let first = m.tick(active: true, now: t0)
-        #expect(first != nil)
+        guard case .beat(let first)? = m.tick(active: true, now: t0) else { Issue.record("no first beat"); return }
         #expect(m.tick(active: true, now: t0 + 1) == nil)
         #expect(m.tick(active: true, now: t0 + 29.9) == nil)
-        #expect(m.tick(active: true, now: t0 + 30) == first)
+        #expect(m.tick(active: true, now: t0 + 30) == .beat(first))
         #expect(m.tick(active: true, now: t0 + 45) == nil)
-        #expect(m.tick(active: true, now: t0 + 60) == first)
+        #expect(m.tick(active: true, now: t0 + 60) == .beat(first))
     }
 
-    @Test func noBeatWhileIdleAndANewMeetingAfterAPause() {
+    @Test func noBeatWhileIdleAndTheMeetingEndsAfterAPause() {
         var m = MeetingMeter()
         let t0 = Date(timeIntervalSince1970: 1000)
         #expect(m.tick(active: false, now: t0) == nil)
         #expect(m.meeting == nil)
-        let first = m.tick(active: true, now: t0)
+        guard case .beat(let first)? = m.tick(active: true, now: t0) else { Issue.record("no first beat"); return }
         // A short pause between sentences is the same meeting; nothing is sent while idle.
         #expect(m.tick(active: false, now: t0 + 40) == nil)
-        #expect(m.tick(active: true, now: t0 + 50) == first)
-        // A long one ends it: the next has a new id.
-        #expect(m.tick(active: false, now: t0 + 50 + MeetingMeter.grace) == nil)
+        #expect(m.tick(active: true, now: t0 + 50) == .beat(first))
+        // A long one ends it, on the server too; the next has a new id.
+        #expect(m.tick(active: false, now: t0 + 50 + MeetingMeter.grace) == .end(first))
         #expect(m.meeting == nil)
-        let second = m.tick(active: true, now: t0 + 400)
-        #expect(second != nil && second != first)
-        m.end()
-        let third = m.tick(active: true, now: t0 + 401)
-        #expect(third != nil && third != second)
+        guard case .beat(let second)? = m.tick(active: true, now: t0 + 400) else { Issue.record("no beat"); return }
+        #expect(second != first)
+    }
+
+    @Test func afterListeningStopsTheMeetingEndsSoon() {
+        var m = MeetingMeter()
+        let t0 = Date(timeIntervalSince1970: 1000)
+        guard case .beat(let id)? = m.tick(active: true, now: t0) else { Issue.record("no beat"); return }
+        // The final notes' call keeps it a little longer.
+        _ = m.beforePaidCall(now: t0 + 5)
+        #expect(m.tick(active: false, now: t0 + 5 + MeetingMeter.windDown - 1, grace: MeetingMeter.windDown) == nil)
+        #expect(m.tick(active: false, now: t0 + 5 + MeetingMeter.windDown, grace: MeetingMeter.windDown) == .end(id))
+    }
+
+    @Test func aPaidCallChecksInOnlyWhenTheMeetingIsntOpen() {
+        var m = MeetingMeter()
+        let t0 = Date(timeIntervalSince1970: 1000)
+        let id = m.beforePaidCall(now: t0)
+        #expect(id != nil)
+        m.took(id!, at: t0)
+        #expect(m.beforePaidCall(now: t0 + 30) == nil)
+        // Same meeting, checked in again once the last check-in is old.
+        #expect(m.beforePaidCall(now: t0 + MeetingMeter.openFor + 1) == id)
+        m.took(id!, at: t0 + 61)
+        m.lost()
+        #expect(m.beforePaidCall(now: t0 + 62) == id)
     }
 }
