@@ -110,6 +110,8 @@ struct VoiceSettings: View {
             }
             if account.plan == .pro {
                 ownVoiceRow
+            } else if Self.showsKeptClone(plan: account.plan, hasClone: account.hasClone) {
+                keptCloneRow
             } else if cloneAsked && !clone {
                 HStack(spacing: 10) {
                     Text("Your own clone comes with Pro, €12 a month.")
@@ -123,6 +125,20 @@ struct VoiceSettings: View {
         .padding(16)
         .sheet(isPresented: $cloneSheet) { CloneVoiceSheet(model: model) { cloneSheet = false } }
         .sheet(isPresented: $deleteSheet) { DeleteVoiceView(account: account) { deleteSheet = false } }
+    }
+
+    /// Free with a clone kept from Pro: it isn't used, but it can always be erased.
+    static func showsKeptClone(plan: SnartMe.Plan, hasClone: Bool) -> Bool { plan == .free && hasClone }
+
+    private var keptCloneRow: some View {
+        HStack(spacing: 10) {
+            Text("Your saved voice isn't used on Free.")
+                .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
+            Spacer()
+            Button("Delete my voice") { deleteSheet = true }
+                .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+            SoftButton("Upgrade", dark: true) { account.checkout(.pro) }
+        }
     }
 
     /// Pro: make the clone, or record it again and delete it.

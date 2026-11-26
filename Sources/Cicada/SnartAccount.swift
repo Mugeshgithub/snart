@@ -61,13 +61,17 @@ struct SnartMe: Equatable {
     /// Voice id → name: the stock voices this account may speak with.
     var voices: [String: String]
     var cloneVoiceId: String?
+    /// A clone is saved on the account, on any plan (`cloneVoiceId` is Pro only): on Free it can
+    /// still be deleted.
+    var hasClone = false
 
     static func parse(_ data: Data) -> SnartMe? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let email = root["email"] as? String else { return nil }
         let seconds = (root["secondsLeft"] as? NSNumber)?.intValue ?? 0
         return SnartMe(email: email, plan: Plan(rawValue: root["plan"] as? String ?? "") ?? .free, secondsLeft: max(0, seconds),
-                       voices: root["voices"] as? [String: String] ?? [:], cloneVoiceId: root["cloneVoiceId"] as? String)
+                       voices: root["voices"] as? [String: String] ?? [:], cloneVoiceId: root["cloneVoiceId"] as? String,
+                       hasClone: root["hasClone"] as? Bool ?? (root["cloneVoiceId"] is String))
     }
 }
 
@@ -278,6 +282,8 @@ final class SnartAccount: ObservableObject {
     @Published private(set) var secondsLeft: Int?
     @Published private(set) var voices: [String: String] = [:]
     @Published private(set) var cloneVoiceId: String?
+    /// A clone is saved, whatever the plan.
+    @Published private(set) var hasClone = false
     /// The server said 402 on the last call: nothing more until the account has time again.
     @Published private(set) var outOfMinutes = false
     /// Bumped on sign-in and sign-out so views that read the token file look again.
@@ -367,6 +373,7 @@ final class SnartAccount: ObservableObject {
         secondsLeft = nil
         voices = [:]
         cloneVoiceId = nil
+        hasClone = false
         outOfMinutes = false
         for k in ["snartEmail", "snartPlan", "snartClone"] { UserDefaults.standard.removeObject(forKey: k) }
         version += 1
@@ -381,6 +388,7 @@ final class SnartAccount: ObservableObject {
         secondsLeft = me.secondsLeft
         voices = me.voices
         cloneVoiceId = me.cloneVoiceId
+        hasClone = me.hasClone
         let d = UserDefaults.standard
         d.set(me.email, forKey: "snartEmail")
         d.set(me.plan.rawValue, forKey: "snartPlan")
@@ -402,6 +410,7 @@ final class SnartAccount: ObservableObject {
             let id = try await api.clone(audio: audio, filename: filename, type: type)
             debugLog("snart: voice clone made")
             cloneVoiceId = id
+            hasClone = true
             UserDefaults.standard.set(id, forKey: "snartClone")
             await refresh()
             // Chosen by itself: that is why they recorded it.
@@ -421,6 +430,7 @@ final class SnartAccount: ObservableObject {
             try await api.deleteClone()
             debugLog("snart: voice clone deleted")
             cloneVoiceId = nil
+            hasClone = false
             UserDefaults.standard.removeObject(forKey: "snartClone")
             if !ElevenLabs.isStock(pickedVoice) { pickedVoice = ElevenLabs.stock[0].id }
             return nil
@@ -486,7 +496,7 @@ final class SnartAccount: ObservableObject {
 
     // MARK: Debug
 
-    /// `snartSim:<free|pro|pro-new>[=<seconds>]`, `snartSim:out`, `snartSim:off`.
+    /// `snartSim:<free|free-clone|pro|pro-new>[=<seconds>]`, `snartSim:out`, `snartSim:off`.
     func simulate(_ arg: String) {
         let p = arg.split(separator: "=").map(String.init)
         switch p.first ?? "" {
@@ -504,10 +514,11 @@ final class SnartAccount: ObservableObject {
         case let kind:
             simulated = true
             email = "you@example.com"
-            // `pro` has a clone, `pro-new` none yet.
+            // `pro` has a clone, `pro-new` none yet; `free-clone` kept one from Pro.
             plan = kind.hasPrefix("pro") ? .pro : .free
             secondsLeft = Int(p.count > 1 ? p[1] : "") ?? 1800
             cloneVoiceId = kind == "pro" ? "simulated-clone" : nil
+            hasClone = kind == "pro" || kind == "free-clone"
             outOfMinutes = false
         }
         version += 1
