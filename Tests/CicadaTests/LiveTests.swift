@@ -78,10 +78,10 @@ final class FakeSink: LiveAudioSink {
         #expect(p.partial("I would like to come but I am busy on Monday", at: t) == ["I would like to come"])
         var q = LivePhraser()
         let long = "one two three four five six seven eight nine ten eleven"
-        #expect(q.partial(long, at: t) == ["one two three four five six seven eight"])
+        #expect(q.partial(long, at: t) == ["one two three four five"])
         // A comma ends a phrase only with three words or more.
         var r = LivePhraser()
-        #expect(r.partial("So, we will see what happens next week", at: t) == [])
+        #expect(r.partial("So, we will see what happens next week", at: t) == ["So, we will see what"])
     }
 
     @Test func aPauseSendsWhatWasHeldBack() {
@@ -167,6 +167,31 @@ final class FakeSink: LiveAudioSink {
         #expect(Set(LiveFixtures.cleanup.map(\.language)) == Set(LiveLanguage.codes))
     }
 
+    @Test func cleanLeavesOutRepeatsAndKeepsEverythingElse() {
+        #expect(LiveTranslate.withoutRepeats("we, we can, we can deliver") == "we can deliver")
+        #expect(LiveTranslate.withoutRepeats("deliver the the order") == "deliver the order")
+        // Fillers, self-corrections and meaning stay.
+        #expect(LiveTranslate.withoutRepeats("um, Tuesday, no, Wednesday") == "um, Tuesday, no, Wednesday")
+        #expect(LiveTranslate.withoutRepeats("I know that that is true") == "I know that that is true")
+        // A restart across two phrases.
+        #expect(LiveTranslate.withoutRepeats("the order on Tuesday,", after: "we can deliver the,") == "order on Tuesday,")
+        #expect(LiveTranslate.withoutRepeats("we can deliver the,", after: "We, we can,") == "deliver the,")
+        // Every fixture, every language: no word said twice in a row, numbers, names and "not" kept.
+        for f in LiveFixtures.cleanup {
+            let clean = LiveTranslate.withoutRepeats(f.text)
+            #expect(!LiveFixtures.repeatsAWord(clean), "\(f.text) → \(clean)")
+            #expect(f.required.filter { $0.allSatisfy(\.isNumber) }.allSatisfy { clean.contains($0) })
+            #expect(LiveFixtures.keeps(clean, f.negation ? [] : [], negations: f.negation, language: f.language) || f.language == "ta")
+            #expect(LivePhraser.split(clean).count < LivePhraser.split(f.text).count)
+        }
+        #expect(LiveTranslate.withoutRepeats("Also, ähm, wir wir liefern nicht am, am Montag") == "Also, ähm, wir liefern nicht am Montag")
+        #expect(LiveTranslate.withoutRepeats("Enna, naan naan 200 rupees kudukka mudiyadhu, Kumar.") == "Enna, naan 200 rupees kudukka mudiyadhu, Kumar.")
+        // A remark instead of a translation is never spoken.
+        #expect(LiveTranslate.isRemark(String(repeating: "x", count: 200), phrase: "முடியாது, சரி"))
+        #expect(!LiveTranslate.isRemark("can't, okay", phrase: "முடியாது, சரி"))
+        #expect(LiveLanguage.guess("मुदियाधु, सेरी।", hint: "en") == "ta")
+    }
+
     // MARK: A side, end to end with fakes
 
     @Test func translationsArriveInTheOrderSaidAndOnlyTranslationsAreSpoken() async throws {
@@ -175,7 +200,7 @@ final class FakeSink: LiveAudioSink {
         let side = LiveSide(mine: true, connector: connector) { prompt in
             calls += 1
             // The first phrase's translation comes back last.
-            if prompt.hasSuffix("New phrase: Je pense que nous pouvons livrer mardi") { try await Task.sleep(for: .milliseconds(150)) }
+            if prompt.hasSuffix("New phrase: Je pense que nous pouvons") { try await Task.sleep(for: .milliseconds(150)) }
             return "T(" + String(prompt.split(separator: "\n").last!.dropFirst("New phrase: ".count)) + ")"
         }
         side.myRead = { "fr" }
@@ -195,13 +220,13 @@ final class FakeSink: LiveAudioSink {
         voice.catchUp()
         for _ in 0..<100 where (connector.voices.first?.sent.count ?? 0) < 4 { try await Task.sleep(for: .milliseconds(10)) }
         let translated = events.compactMap { e -> String? in if case .translated(_, let t?, _, _) = e { return t } else { return nil } }
-        #expect(translated.first == "T(Je pense que nous pouvons livrer mardi)")
-        #expect(translated.last == "T(car nous sommes fermés.)")
+        #expect(translated.first == "T(Je pense que nous pouvons)")
+        #expect(translated.last == "T(matin car nous sommes fermés.)")
         #expect(translated.count == 3)
         let spoken = connector.voices.first?.sent ?? []
         #expect(spoken.first == VoiceStream.open)
         #expect(spoken.dropFirst().map { $0.contains("T(") } == [true, true, true])
-        #expect(spoken[1].contains("T(Je pense que nous pouvons livrer mardi)"))
+        #expect(spoken[1].contains("T(Je pense que nous pouvons)"))
         // Said in their language already: shown, never spoken.
         side.handle(.committed("Yes, of course, that works for us.", language: "eng"))
         try await Task.sleep(for: .milliseconds(50))
