@@ -44,6 +44,7 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
 }
 
 /// The token shares `AIKey`'s state with the key tests: one at a time, in a temp folder.
+extension KeyFiles {
 @MainActor @Suite(.serialized) struct SnartAccountTests {
     let folder: URL
     let base = URL(string: "https://api.snart.cognivexai.eu/api/")!
@@ -305,4 +306,5 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
         m.lost()
         #expect(m.beforePaidCall(now: t0 + 62) == id)
     }
+}
 }

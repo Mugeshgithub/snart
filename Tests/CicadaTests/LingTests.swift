@@ -49,6 +49,7 @@ final class LingStub: URLProtocol, @unchecked Sendable {
 }
 
 /// The key file and the Ling client share `AIKey`'s state, so these run one at a time in a temp folder.
+extension KeyFiles {
 @MainActor @Suite(.serialized) struct LingTests {
     let folder: URL
 
@@ -367,4 +368,5 @@ final class LingStub: URLProtocol, @unchecked Sendable {
             #expect(b.timeIntervalSince(a) >= 0.55)
         }
     }
+}
 }

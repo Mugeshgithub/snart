@@ -4,7 +4,7 @@ import Testing
 
 /// "Create your voice": the requests, the errors, the length rules, and which voice speaks after.
 /// In the account's serialized suite: they share the stub server and the token file.
-extension SnartAccountTests {
+extension KeyFiles.SnartAccountTests {
     private func signedIn() -> SnartAccount {
         AIKey.save("t", SnartAccount.tokenFile)
         let account = SnartAccount()

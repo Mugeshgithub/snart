@@ -4,7 +4,7 @@ import Testing
 
 /// The hardened server's rules: meetings around paid calls, retries, busy services, audio limits,
 /// signing out everywhere and deleting the account. In the account's serialized suite (shared stub).
-extension SnartAccountTests {
+extension KeyFiles.SnartAccountTests {
     private func signedInShared() {
         AIKey.save("t", SnartAccount.tokenFile)
     }
