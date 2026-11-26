@@ -396,14 +396,15 @@ final class NotesEngine: ObservableObject {
                 return nil
             }
             // Without its topics: given them, the merge wrote them all back out and was cut off.
-            guard var part = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { return nil }
-            part["topics"] = nil
-            guard let data = try? JSONSerialization.data(withJSONObject: part), let text = String(data: data, encoding: .utf8) else { return nil }
+            guard a < b, let text = Self.withoutTopics(String(raw[a...b])) else { return nil }
             notes.append(text)
             topics += Self.thinned(parsed.topics, to: Self.partTopics(parts.count), end: lines[parts[i].upperBound - 1].t)
         }
         let voices = TranscriptExport.voices && !SpeakerLabels.numbers(lines).isEmpty
-        let prompt = Self.mergePrompt(parts: notes, lines: lines, language: lang, voices: voices)
+        // Through Snart's server, more parts' notes than one request takes: merged in rounds first.
+        guard let ready = await mergeInRounds(notes, ranges: parts, lines: lines, language: lang, voices: voices, budget: budget)
+        else { return nil }
+        let prompt = Self.mergePrompt(parts: ready, lines: lines, language: lang, voices: voices)
         for attempt in 1...2 {
             guard let raw = try? await ling.chat(content: prompt, instruction: "Merge the notes. Write them in \(lang).",
                                                  priority: .notes, json: true, maxTokens: 6000, timeout: 90),
@@ -417,6 +418,69 @@ final class NotesEngine: ObservableObject {
         }
         debugLog("notes: merging \(parts.count) parts failed, one pass instead")
         return nil
+    }
+
+    /// The parts' notes (JSON, without topics) brought down to what one merge request takes: while
+    /// all of them together are over `budget`, neighbouring parts that fit in one request are merged
+    /// into one, round after round. No part's notes are ever dropped. nil when a merge fails.
+    func mergeInRounds(_ notes: [String], ranges: [Range<Int>], lines: [TranscriptLine], language lang: String,
+                       voices: Bool, budget: Int?) async -> [String]? {
+        guard let budget else { return notes }
+        var notes = notes, ranges = ranges
+        func size(_ group: [Int]) -> Int {
+            let span = Array(lines[ranges[group.first!].lowerBound..<ranges[group.last!].upperBound])
+            return PromptBudget.size(Self.mergePrompt(parts: group.map { notes[$0] }, lines: span, language: lang, voices: voices))
+        }
+        var round = 0
+        while size(Array(notes.indices)) > budget {
+            let groups = Self.mergeGroups(notes.count) { size($0) <= budget }
+            // Nothing two parts' notes could share a request with: send as they are, the server decides.
+            guard groups.contains(where: { $0.count > 1 }) else { break }
+            round += 1
+            var merged = [String?](repeating: nil, count: groups.count)
+            await withTaskGroup(of: (Int, String?).self) { tasks in
+                for (g, group) in groups.enumerated() {
+                    if group.count == 1 { merged[g] = notes[group[0]]; continue }
+                    let span = Array(lines[ranges[group.first!].lowerBound..<ranges[group.last!].upperBound])
+                    let prompt = Self.mergePrompt(parts: group.map { notes[$0] }, lines: span, language: lang, voices: voices)
+                    tasks.addTask { [ling] in
+                        let raw = try? await ling.chat(content: prompt, instruction: "Merge the notes. Write them in \(lang).",
+                                                       priority: .notes, json: true, maxTokens: 6000, timeout: 90)
+                        return (g, raw.flatMap { r in
+                            guard let a = r.firstIndex(of: "{"), let b = r.lastIndex(of: "}"), a < b else { return nil }
+                            return Self.withoutTopics(String(r[a...b]))
+                        })
+                    }
+                }
+                for await (g, text) in tasks { merged[g] = text }
+            }
+            guard merged.allSatisfy({ $0 != nil }) else {
+                debugLog("notes: merge round \(round) failed")
+                return nil
+            }
+            notes = merged.compactMap { $0 }
+            ranges = groups.map { ranges[$0.first!].lowerBound..<ranges[$0.last!].upperBound }
+            debugLog("notes: merge round \(round) → \(notes.count) parts")
+        }
+        return notes
+    }
+
+    /// Neighbouring parts in groups, each as long as `fits` allows (a part alone is always a group).
+    static func mergeGroups(_ count: Int, fits: ([Int]) -> Bool) -> [[Int]] {
+        var groups: [[Int]] = [], current: [Int] = []
+        for i in 0..<count {
+            if current.isEmpty || fits(current + [i]) { current.append(i) } else { groups.append(current); current = [i] }
+        }
+        if !current.isEmpty { groups.append(current) }
+        return groups
+    }
+
+    /// A notes reply as JSON without its topics.
+    nonisolated static func withoutTopics(_ json: String) -> String? {
+        guard var part = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return nil }
+        part["topics"] = nil
+        guard let data = try? JSONSerialization.data(withJSONObject: part) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     /// "新" marks what the last live update added, for a minute. The final pass rewrites
