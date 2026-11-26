@@ -11,6 +11,9 @@ struct VoiceSettings: View {
     @ObservedObject private var account = SnartAccount.shared
     /// Signed in on Free and "Your own clone" picked: say it comes with Pro.
     @State private var cloneAsked = false
+    /// Pro: "Create your voice" and "Delete my voice".
+    @State private var cloneSheet = false
+    @State private var deleteSheet = false
 
     @State private var key = ""
     @State private var voice = ElevenLabs.voice ?? ""
@@ -94,7 +97,9 @@ struct VoiceSettings: View {
                 PillMenu(value: clone || cloneAsked ? "Your own clone" : name,
                          options: ElevenLabs.stock.map { ($0.id, $0.name) } + [(Self.clone, account.plan == .pro ? "Your own clone" : "Your own clone · Pro")]) { id in
                     if id == Self.clone {
-                        if account.plan == .pro, let c = account.cloneVoiceId { account.pickedVoice = c; cloneAsked = false } else { cloneAsked = true }
+                        if account.plan == .pro, let c = account.cloneVoiceId { account.pickedVoice = c; cloneAsked = false }
+                        else if account.plan == .pro { cloneSheet = true; return }
+                        else { cloneAsked = true }
                     } else {
                         account.pickedVoice = id
                         cloneAsked = false
@@ -103,17 +108,37 @@ struct VoiceSettings: View {
                 }
                 Spacer()
             }
-            if cloneAsked && !clone {
+            if account.plan == .pro {
+                ownVoiceRow
+            } else if cloneAsked && !clone {
                 HStack(spacing: 10) {
-                    Text(account.plan == .pro ? "No clone on your account yet." : "Your own clone comes with Pro, €12 a month.")
+                    Text("Your own clone comes with Pro, €12 a month.")
                         .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                     Spacer()
-                    if account.plan == .free { SoftButton("Upgrade", dark: true) { account.checkout(.pro) } }
+                    SoftButton("Upgrade", dark: true) { account.checkout(.pro) }
                 }
             }
         }
         .font(.system(size: 13))
         .padding(16)
+        .sheet(isPresented: $cloneSheet) { CloneVoiceSheet(model: model) { cloneSheet = false } }
+        .sheet(isPresented: $deleteSheet) { DeleteVoiceView(account: account) { deleteSheet = false } }
+    }
+
+    /// Pro: make the clone, or record it again and delete it.
+    private var ownVoiceRow: some View {
+        HStack(spacing: 10) {
+            Text(account.cloneVoiceId == nil ? "Record a minute and they hear your own voice." : "Your own voice is ready.")
+                .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
+            Spacer()
+            if account.cloneVoiceId == nil {
+                SoftButton("Create your voice", dark: true) { cloneSheet = true }
+            } else {
+                Button("Delete my voice") { deleteSheet = true }
+                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                SoftButton("Record again") { cloneSheet = true }
+            }
+        }
     }
 
     private var eleven: some View {

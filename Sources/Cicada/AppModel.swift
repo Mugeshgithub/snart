@@ -2536,6 +2536,30 @@ final class AppModel: ObservableObject {
             if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p[1]))
             }
+        case "cloneRender":
+            // cloneRender:<empty|recording|ready|uploading|done|failed|delete>=<png>: "Create your voice"
+            // in that state, with a fake microphone (nothing is recorded or sent).
+            let p = arg.split(separator: "=", maxSplits: 1).map(String.init)
+            guard p.count == 2 else { break }
+            let recorder = CloneRecorder(source: FakeCloneSource())
+            let upload = CloneUpload()
+            switch p[0] {
+            case "recording": recorder.show(.recording, seconds: 52, level: 0.55)
+            case "ready": recorder.show(.ready, seconds: 74)
+            case "uploading": recorder.show(.ready, seconds: 74); upload.phase = .uploading(Date().addingTimeInterval(-11))
+            case "done": upload.phase = .done
+            case "failed": recorder.show(.ready, seconds: 74); upload.phase = .failed(CloneUpload.say(.cloneFailed))
+            default: break
+            }
+            let view: AnyView = p[0] == "delete"
+                ? AnyView(DeleteVoiceView(account: account, close: {}))
+                : AnyView(CloneVoiceView(model: self, account: account, recorder: recorder, upload: upload,
+                                         consent: ["ready", "uploading", "failed"].contains(p[0]), close: {}))
+            let r = ImageRenderer(content: view.background(Color(red: 0.965, green: 0.969, blue: 0.976)))
+            r.scale = 2
+            if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p[1]))
+            }
         case "peopleShow":
             // 设置 › 通用 › 人员库 in a window of its own, for `screencapture -l` (winall): a sheet a
             // synthetic click can't reach.
