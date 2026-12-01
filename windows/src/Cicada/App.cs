@@ -224,6 +224,8 @@ sealed partial class Controller
         // The Mac shows its main window when opened by hand; a Windows user who double-clicks the
         // exe expects a window too, not just a tray icon. Not set up yet: the onboarding on top.
         // Snart: no big window at startup, as on the Mac: the setup card when new, else the bubble.
+        // Shown, never listening: on a Snart plan a meeting spends the month's minutes, so it waits
+        // for Start, as on the Mac.
         if (Settings.Onboarded && !Background) ShowNotes();
         if (!Settings.Onboarded)
         {
@@ -742,8 +744,9 @@ sealed partial class Controller
             SetEnding(w.Waiting);
             if (reason is not null) await AutoEnd(reason, w);
         }
-        else if (!Listen.Listening && AutoEnded && Settings.EndWithApp && calls.Count > 0)
+        else if (!Listen.Listening && AutoEnded && Settings.EndWithApp && !Account.SignedIn && calls.Count > 0)
         {
+            // Only on the user's own keys: on a Snart plan a new meeting spends minutes, so it waits for Start.
             Log.Debug("meeting end: a meeting app started a call, starting a new meeting");
             StartListening(NewSource());
         }
