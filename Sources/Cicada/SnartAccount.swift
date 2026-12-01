@@ -612,6 +612,7 @@ final class SnartAccount: ObservableObject {
             do {
                 NSWorkspace.shared.open(try await api.checkout(item))
                 checkoutNote = nil
+                await watchPayment()
             } catch let f as SnartAPI.Failure {
                 checkoutNote = Self.say(checkout: f)
                 observe(f)
@@ -622,6 +623,17 @@ final class SnartAccount: ObservableObject {
     }
 
     static let opening = "Opening Stripe's payment page…"
+
+    /// The payment happens in the browser: check the account every 5 s for up to 5 minutes, so Pro
+    /// or the new hour shows here as soon as Stripe confirms it, without reopening anything.
+    private func watchPayment() async {
+        let before = (plan, secondsLeft)
+        for _ in 0..<60 {
+            try? await Task.sleep(for: .seconds(5))
+            await refresh()
+            if plan != before.0 || (secondsLeft ?? 0) > (before.1 ?? 0) { return }
+        }
+    }
 
     static func say(checkout failure: SnartAPI.Failure) -> String {
         switch failure {
