@@ -407,10 +407,10 @@ sealed partial class Controller
         {
             var head = new MenuItem { Header = Ui.Row(8, Ui.Dot(Palette.Live, 6), Ui.Text($"{L("正在听")} · {Languages.Clock((DateTimeOffset.Now - live.StartedAt).TotalSeconds)}", 13, Palette.Secondary, wrap: false)), IsEnabled = false };
             menu.Items.Add(head);
-            menu.Items.Add(Item(L("结束"), RequestStop, Hotkey.Label.Replace('+', ' '), Palette.AccentText));
+            menu.Items.Add(Item("Pause Snart", RequestStop, Hotkey.Label.Replace('+', ' '), Palette.AccentText));
             if (Settings.View == "notes") menu.Items.Add(NotesVisible ? Item(L("隐藏纪要窗"), ToggleNotes) : Item(L("显示纪要"), ShowNotes));
         }
-        else menu.Items.Add(Item(L("开始听"), () => _ = ToggleListening(), Hotkey.Label.Replace('+', ' ')));
+        else menu.Items.Add(Item("Start Snart", () => _ = ToggleListening(), Hotkey.Label.Replace('+', ' ')));
         // Snart: the Mac's menu (Show bubble, Start, Settings, Setup, Past meetings, Quit).
         if (Settings.View == "bubble") menu.Items.Add(NotesVisible ? Item("Hide bubble", ToggleNotes) : Item("Show bubble", ShowNotes));
         menu.Items.Add(new Separator());

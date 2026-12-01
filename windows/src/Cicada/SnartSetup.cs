@@ -102,7 +102,7 @@ sealed class SnartSetup : Window
             DockPanel.SetDock(back, Dock.Left);
             bar.Children.Add(back);
         }
-        var next = step < 5 ? Primary(step == 0 ? "Set up Snart" : "Continue", () => Go(step + 1)) : Primary("Open Snart", Finish);
+        var next = step < 5 ? Primary(step == 0 ? "Let's set it up" : "Continue", () => Go(step + 1)) : Primary("Let's go", Finish);
         next.HorizontalAlignment = HorizontalAlignment.Right;
         bar.Children.Add(next);
         foot.Content = bar;
@@ -198,7 +198,7 @@ sealed class SnartSetup : Window
         return t;
     }
 
-    /// Free or Pro picked: the email, Send code, then the 6-digit code. Pro's checkout comes once signed in.
+    /// Free or Pro picked: the email, Email me a code, then the 6-digit code. Pro's checkout comes once signed in.
     UIElement SignInStep()
     {
         var f = signIn;
@@ -208,13 +208,13 @@ sealed class SnartSetup : Window
         var body = Stack(10,
             Ui.Text(f.CodeSent ? "Enter the code" : "Your email", 13, Palette.Ink, FontWeights.SemiBold, wrap: false),
             Ui.Text(f.CodeSent ? "6 digits, from the email we sent." : "We email you a 6-digit code. No password.", 11.5, Palette.Secondary),
-            Ui.Row(8, f.CodeSent ? Field(f.Code, "6-digit code", 250) : Field(f.Email, "you@example.com", 250), go));
+            Ui.Row(8, f.CodeSent ? Field(f.Code, "Code from your email", 250) : Field(f.Email, "you@example.com", 250), go));
         body.Margin = new Thickness(14);
         var stack = Stack(14, pro ? Heading("Sign in, then go Pro", "First your email, then Stripe's secure checkout for €12 a month.")
                                   : Heading("Sign in for Free", "30 minutes a month, no card and no keys."), CardOf(body));
         if (f.Note is not null) stack.Children.Add(Ui.Text(f.Note, 12, Palette.Secondary));
         var links = new StackPanel { Orientation = Orientation.Horizontal };
-        if (f.CodeSent) links.Children.Add(SmallLink("Change email", f.Back, new Thickness(0, 0, 16, 0)));
+        if (f.CodeSent) links.Children.Add(SmallLink("Use another email", f.Back, new Thickness(0, 0, 16, 0)));
         links.Children.Add(SmallLink("‹ Other plans", () => ShowPlan(null), default));
         stack.Children.Add(links);
         return stack;
@@ -318,7 +318,7 @@ sealed class SnartSetup : Window
         if (!app.Settings.Speak) { app.Settings.Speak = true; app.Settings.Save(); app.SettingsChanged(); }
         var cable = Endpoints.Cable() is not null;
         var theirs = Ui.TargetName(app.Settings.Theirs);
-        return Stack(16, Heading("So they hear you", "Snart speaks into a virtual microphone, VB-Cable. Your call app listens to it like a mic."),
+        return Stack(16, Heading("Let them hear you", "Pick Snart's voice (CABLE Output) as your mic in Zoom, Meet or WhatsApp Web."),
             CardOf(
                 cable ? Row(Icons.Check, "VB-Cable is ready", "In Zoom, Meet or Teams, choose CABLE Output as the microphone", Tick())
                       : Row(Icons.Mic, "Install VB-Cable", note ?? "Free, from VB-Audio. Windows asks you to confirm", Secondary("Install", () => _ = InstallCable())),
@@ -339,11 +339,11 @@ sealed class SnartSetup : Window
     {
         var check = Ui.Icon(Icons.Check, 40, Blue, stroke: 2.4);
         check.HorizontalAlignment = HorizontalAlignment.Left;
-        return Stack(16, check, Big("You're set.", 26),
+        return Stack(16, check, Big("You're ready.", 26),
             Stack(10,
-                Point(Icons.Power, "Click Snart in the taskbar corner, then Start listening."),
-                Point(Icons.Mic, "Then start the call, with CABLE Output as its microphone."),
-                Point(Icons.Keyboard, app.Settings.HandsFree ? "Talk. They hear you after a short pause." : $"Hold {PushToTalk.Label} while you talk.")));
+                Point(Icons.Play, "Press Start in the bubble."),
+                Point(Icons.Mic, "Join your call."),
+                Point(Icons.Keyboard, app.Settings.HandsFree ? "Talk. They hear you in their language." : $"Hold {PushToTalk.Label} and talk. They hear you in their language.")));
     }
 
     // MARK: Pieces

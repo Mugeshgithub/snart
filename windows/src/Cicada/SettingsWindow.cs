@@ -411,7 +411,7 @@ sealed partial class SettingsWindow : Window
         if (!pro)
         {
             help = $"They hear you as {name}. Your own clone comes with Pro, €12 a month.";
-            actions = Ui.LinkText("Upgrade", () => _ = app.Buy("pro"), 12);
+            actions = Ui.LinkText("Go Pro", () => _ = app.Buy("pro"), 12);
         }
         else if (clone)
         {
@@ -450,20 +450,20 @@ sealed partial class SettingsWindow : Window
         var plan = info is null ? (app.Ling.Health.Failure is not null ? "Can't reach Snart right now" : "Reading your account…")
             : info.Pro ? "Pro · 4 hours a month and your own clone" : "Free · 30 minutes a month, six voices";
         var left = info is null ? "" : a.OutOfMinutes || info.SecondsLeft <= 0 ? "No minutes left this month" : SnartAccount.Left(info.SecondsLeft) + " left this month";
-        var buttons = new List<UIElement> { Ui.Button("Buy an hour", () => _ = app.Buy("hour"), height: 32) };
-        if (info?.Pro != true) buttons.Add(Ui.Button("Upgrade", () => _ = app.Buy("pro"), Ui.Kind.Primary, height: 32));
+        var buttons = new List<UIElement> { Ui.Button("Add an hour · €3", () => _ = app.Buy("hour"), height: 32) };
+        if (info?.Pro != true) buttons.Add(Ui.Button("Go Pro", () => _ = app.Buy("pro"), Ui.Kind.Primary, height: 32));
         var cards = new List<FrameworkElement> { Card(null, info?.Email ?? "Signed in", plan, new Border()) };
         if (info is not null) cards.Add(Card(null, left, null, Ui.Row(8, [.. buttons])));
         yield return Group([.. cards]);
-        // The Mac's footer: Sign out · Sign out on all devices, and Delete my account on the right.
+        // The Mac's footer: Sign out · Sign out everywhere, and Delete my account on the right.
         TextBlock Quiet(string label, Action act) { var t = Ui.LinkText(label, act, 12); t.Foreground = Palette.Secondary; return t; }
         var right = Quiet("Delete my account", DeleteAccount);
         var footer = new DockPanel { Margin = new Thickness(6, -2, 6, 0) };
         DockPanel.SetDock(right, Dock.Right);
         footer.Children.Add(right);
-        footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => app.AskSignOut(this)), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out on all devices", () => app.AskSignOut(this, all: true))));
+        footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => app.AskSignOut(this)), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out everywhere", () => app.AskSignOut(this, all: true))));
         yield return footer;
-        // While Go Pro / Buy an hour works, or when it failed, that line takes the helper's place.
+        // While Go Pro / Add an hour works, or when it failed, that line takes the helper's place.
         var foot = app.CheckoutNote is { } note
             ? Ui.Text(note, 12, note == SnartAccount.Opening ? Palette.Secondary : Palette.WarnIcon)
             : Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
@@ -481,14 +481,14 @@ sealed partial class SettingsWindow : Window
     FrameworkElement SignInCard()
     {
         if (!signInOpen)
-            return Group(Card(null, "Sign in to Snart", "Free 30 min a month, no keys needed",
+            return Group(Card(null, "Sign in to Snart", "Sign in and get 30 free minutes a month",
                 Ui.Button("Sign in", () => { signInOpen = true; Render(); Dispatcher.BeginInvoke(() => signIn.Email.Focus()); }, height: 32)));
         var f = signIn;
         var field = Reframe(f.CodeSent ? f.Code : f.Email); field.Width = 220; field.Height = 34;
         var go = Ui.Button(f.Action, () => _ = f.Go(), Ui.Kind.Primary, height: 32);
         go.IsEnabled = !f.Busy;
         var detail = f.Note ?? (f.CodeSent ? "6 digits, from the email we sent" : "We email you a 6-digit code");
-        var other = Ui.LinkText(f.CodeSent ? "Change email" : "Not now", () => { if (f.CodeSent) f.Back(); else { signInOpen = false; Render(); } }, 12);
+        var other = Ui.LinkText(f.CodeSent ? "Use another email" : "Not now", () => { if (f.CodeSent) f.Back(); else { signInOpen = false; Render(); } }, 12);
         other.Foreground = Palette.Secondary;
         other.HorizontalAlignment = HorizontalAlignment.Right;
         other.Margin = new Thickness(0, -4, 0, 10);
@@ -522,7 +522,7 @@ sealed partial class SettingsWindow : Window
             : TalkKey.Note(key) is { } n ? L(n) : LF("按住%@说话，线上的人听到的是翻译后的声音", PushToTalk.Label);
         yield return Group(
             Card(null, L("按住说话"), keyHelp, keyControl),
-            Card(null, "Hands-free", "No key: it speaks for you after a short pause. Best with headphones.",
+            Card(null, "Hands-free", "Just talk. Snart speaks when you pause. Best with headphones.",
                 Ui.Switch(s.HandsFree, app.SetHandsFree, "Hands-free")),
             ElevenLabsCard());
         yield return Label(L("麦克风"));

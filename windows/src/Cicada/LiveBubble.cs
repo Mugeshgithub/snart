@@ -60,7 +60,7 @@ sealed class LiveBubble : Window
             Ui.Row(6, liveDot, clockText),
             Ui.IconButton(Icons.Notes, "Notes", () => { notes = !notes; Render(); }, Palette.Secondary, 30, 15),
             Ui.IconButton(Icons.Gear, "Settings", app.ShowSettings, Palette.Secondary, 30, 15),
-            Ui.IconButton(Icons.Close, "Hide", Hide, Palette.Secondary, 30, 14));
+            Ui.IconButton(Icons.Close, "Hide. Reopen it from the tray.", Hide, Palette.Secondary, 30, 14));
         DockPanel.SetDock(right, Dock.Right);
         head.Children.Add(right);
 
@@ -121,10 +121,10 @@ sealed class LiveBubble : Window
         body.Content = app.Listen.Listening && app.ConfirmingEnd ? EndConfirm() : notes ? Notes() : Lines();
         talk.Content = TalkLine();
         end.Content = app.Listen.Listening
-            ? Ui.IconButton(Icons.Stop, "End meeting", app.RequestStop, Palette.Ink, 36, 14, fill: true)
-            : Ui.IconButton(Icons.Play, "Start listening", () => _ = app.ToggleListening(), Brand, 36, 15, fill: true);
+            ? Ui.IconButton(Icons.Stop, "End call", app.RequestStop, Palette.Ink, 36, 14, fill: true)
+            : Ui.IconButton(Icons.Play, "Start", () => _ = app.ToggleListening(), Brand, 36, 15, fill: true);
         var hands = app.Settings.HandsFree;
-        mode.Content = Ui.IconButton(hands ? Icons.Wave : Icons.Keyboard, hands ? "Hands-free (click for hold to talk)" : "Hold to talk (click for hands-free)",
+        mode.Content = Ui.IconButton(hands ? Icons.Wave : Icons.Keyboard, hands ? "Just talk. Snart speaks when you pause." : $"Hold {PushToTalk.Label} and talk",
             () => app.SetHandsFree(!app.Settings.HandsFree), hands ? Brand : Palette.Secondary, 34, 15);
         Tick();
     }
@@ -166,9 +166,9 @@ sealed class LiveBubble : Window
         if (lines.Count == 0)
         {
             var hint = app.Listen.Listening && app.Account.SignedIn && app.Account.MeetingElsewhere ? SnartAccount.Say(SnartAccount.Result.MeetingOpen)
-                : app.Listen.Listening ? $"Listening for {Ui.TargetName(app.Settings.Theirs)}…"
+                : app.Listen.Listening ? "Snart is listening"
                 : app.Account.SignedIn && app.Account.OutOfMinutes ? "Your minutes for this month are used up."
-                : "Press ▶ to start listening, then start your call.";
+                : "Ready when you are.";
             return Ui.Text(hint, 13, Palette.Secondary);
         }
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
@@ -231,15 +231,16 @@ sealed class LiveBubble : Window
         var theirs = Ui.TargetName(app.Settings.Theirs);
         var (icon, color, text) = sp.State switch
         {
-            SpeakEngine.Phase.Recording => (Icons.Mic, Palette.Live, "Listening to you…"),
+            SpeakEngine.Phase.Recording => (Icons.Mic, Palette.Live, "Go ahead, Snart is listening"),
             SpeakEngine.Phase.Translating => (Icons.Wave, Palette.Live, "Translating…"),
             SpeakEngine.Phase.Speaking => (Icons.Speaker, Palette.Live, sp.Heard ?? $"Speaking {theirs}…"),
             SpeakEngine.Phase.Failed => (Icons.Warning, Palette.Danger, sp.Problem ?? "Nothing sent"),
             // Snart's own services busy (502 upstream): one calm line, never a sign-out.
             _ when app.Account.SignedIn && app.Account.ServiceBusy => (Icons.Warning, Palette.WarnIcon, SnartAccount.Say(SnartAccount.Result.ServiceBusy)),
             _ when !app.Settings.Speak => (Icons.Keyboard, Palette.Secondary, "Turn on speaking in Settings › Interpreting"),
-            _ when app.Settings.HandsFree && app.HandsFreeOn => (Icons.Wave, Palette.Secondary, $"Hands-free: just talk, they hear {theirs}"),
-            _ => (Icons.Keyboard, Palette.Secondary, $"Hold {PushToTalk.Label} to speak {theirs}"),
+            _ when app.Settings.HandsFree && app.HandsFreeOn => (Icons.Wave, Palette.Secondary, $"Just talk. They hear you in {theirs}"),
+            _ when app.Settings.HandsFree && !app.Listen.Listening => (Icons.Wave, Palette.Secondary, "Press Start, then just talk"),
+            _ => (Icons.Keyboard, Palette.Secondary, $"Hold {PushToTalk.Label} and talk. They hear {theirs}"),
         };
         var t = Ui.Text(text, 13, sp.State == SpeakEngine.Phase.Idle ? Palette.Secondary : Palette.Ink, wrap: false);
         t.TextTrimming = TextTrimming.CharacterEllipsis;

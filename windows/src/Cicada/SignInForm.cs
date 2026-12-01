@@ -4,7 +4,7 @@ using System.Windows.Input;
 
 namespace Cicada.App;
 
-/// The sign-in steps both the setup card and Settings show: the email, Send code, then the 6-digit
+/// The sign-in steps both the setup card and Settings show: the email, Email me a code, then the 6-digit
 /// code. Holds the fields and what the last try said across re-renders; each window draws it its own way.
 sealed class SignInForm
 {
@@ -29,7 +29,7 @@ sealed class SignInForm
         InputMethod.SetIsInputMethodEnabled(Email, false);
         InputMethod.SetIsInputMethodEnabled(Code, false);
         System.Windows.Automation.AutomationProperties.SetName(Email, "Email");
-        System.Windows.Automation.AutomationProperties.SetName(Code, "6-digit code");
+        System.Windows.Automation.AutomationProperties.SetName(Code, "Code from your email");
     }
 
     /// The boxes move to a new frame on every render: let go of them first.
@@ -37,7 +37,7 @@ sealed class SignInForm
 
     string Digits => new(Code.Text.Where(char.IsAsciiDigit).ToArray());
 
-    public string Action => Busy ? (CodeSent ? "Checking…" : "Sending…") : CodeSent ? "Sign in" : "Send code";
+    public string Action => Busy ? (CodeSent ? "Checking…" : "Sending…") : CodeSent ? "Sign in" : "Email me a code";
 
     public Task Go() => CodeSent ? Verify() : Send();
 
@@ -75,7 +75,7 @@ sealed class SignInForm
         render();
     }
 
-    /// "Change email".
+    /// "Use another email".
     public void Back()
     {
         Settle();

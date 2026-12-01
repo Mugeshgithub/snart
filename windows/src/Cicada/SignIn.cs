@@ -86,7 +86,7 @@ sealed partial class Controller
         var who = Account.Info?.Email is { } email ? $" as {email}" : "";
         var detail = all ? $"Every Mac and PC signed in{who} is signed out. Your plan and minutes stay with your account."
             : $"You're signed in{who}. Snart stops translating with your plan on this PC until you sign in again or add your own keys.";
-        if (Dialogs.Confirm(owner, all ? "Sign out on all devices?" : "Sign out of Snart?", detail, "Sign out", danger: false)) _ = SignOut(all);
+        if (Dialogs.Confirm(owner, all ? "Sign out everywhere?" : "Sign out of Snart?", detail, "Sign out", danger: false)) _ = SignOut(all);
     }
 
     /// What more minutes cost now: Pro for a free account, an hour for Pro.
@@ -163,7 +163,7 @@ sealed partial class Controller
     {
         await Account.Refresh();
         if (!Account.OutOfMinutes) { StartListening(source); return; }
-        Toast("No minutes left this month", Account.Info?.Pro == true ? "Buy an hour to keep going." : "Upgrade to Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
+        Toast("No minutes left this month", Account.Info?.Pro == true ? "Add an hour (€3) to keep going." : "Go Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
         ShowNotes();
     }
 
@@ -235,7 +235,7 @@ sealed partial class Controller
         endingForMinutes = true;
         beats.Stop();
         Log.Debug("account: minutes used up, ending the meeting after the current sentence");
-        Toast(Account.Info?.Pro == true ? "Your hours are used up." : "Your free minutes are used up.", Account.Info?.Pro == true ? "Buy an hour to keep going." : "Upgrade to Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
+        Toast(Account.Info?.Pro == true ? "Your hours are used up." : "Your free minutes are used up.", Account.Info?.Pro == true ? "Add an hour (€3) to keep going." : "Go Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
         _ = EndWhenQuiet();
     }
 
