@@ -576,15 +576,16 @@ final class AppModel: ObservableObject {
     func launch() async {
         await listen.refreshInstalledLocales()
         refresh()
-        // Listening starts by itself at launch: never with the microphone open. 会议室 is chosen
-        // for the meeting at hand, not kept for the next login.
+        // 会议室 is chosen for the meeting at hand, not kept for the next login.
         if settings.hearsRoom { settings.listenSource = "system" }
         // Dev build with CICADA_LAUNCH_QUIET=1: screenshots and renders without hearing or opening anything.
         if DevBuild.isDev, ProcessInfo.processInfo.environment["CICADA_LAUNCH_QUIET"] == "1" {
             debugLog("launch: quiet, not listening")
             return
         }
-        start()
+        // Snart waits for "Start": listening is a meeting, and on a Snart plan a meeting spends the
+        // month's minutes, so it never begins just because the Mac logged in or the app opened.
+        debugLog("launch: ready, waiting for Start")
         if settings.speakEnabled { enableSpeaking(true) }
     }
 
@@ -1492,7 +1493,7 @@ final class AppModel: ObservableObject {
             let calls = w.config.followApps ? (fakeCalls ?? MicUsers.currentCalls()) : [:]
             // A meeting app call started while we were already listening to the Mac only: add the
             // room microphone, or the user's own voice is missing from the record (Tencent Meeting,
-            // Zoom, …). 启动时 launch() still starts without the microphone; this is the call signal.
+            // Zoom, …). Listening began without the microphone; this is the call signal.
             // Once a meeting: closing the microphone by hand during the call must stay closed.
             if settings.autoMicOnStart, !settings.speakHandsFree, !micAutoOpened, settings.listenSource == "system", !calls.isEmpty {
                 micAutoOpened = true
@@ -1503,7 +1504,9 @@ final class AppModel: ObservableObject {
             endWatch = w
             setEnding(w.pending)
             if let reason { autoEnd(reason, watch: w) }
-        } else if !listen.isRunning, autoEnded, settings.endWithApp, !(fakeCalls ?? MicUsers.currentCalls()).isEmpty {
+        } else if !listen.isRunning, autoEnded, settings.endWithApp, !SnartAccount.routes,
+                  !(fakeCalls ?? MicUsers.currentCalls()).isEmpty {
+            // Only on the user's own keys: on a Snart plan a new meeting spends minutes, so it waits for Start.
             debugLog("meeting end: a meeting app started a call, starting a new meeting")
             // A call is on the Mac, not in the room.
             if settings.listensToRoom { settings.listenSource = "system"; applySystemMic() }
