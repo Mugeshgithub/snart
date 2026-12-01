@@ -378,6 +378,9 @@ final class SnartAccount: ObservableObject {
 
     /// Debug only (`snartSim`): show the UI as this account, in memory; nothing is sent or saved.
     @Published private(set) var simulated = false
+    /// Upgrade / Buy an hour in progress, or why it didn't open: shown beside the buttons, so a
+    /// click is never met with nothing.
+    @Published private(set) var checkoutNote: String?
 
     /// Signed in or out, or out of minutes: the app routes its calls again.
     var onChange: (() -> Void)?
@@ -602,10 +605,30 @@ final class SnartAccount: ObservableObject {
 
     /// Opens the server's checkout page in the browser.
     func checkout(_ item: SnartAPI.Checkout) {
-        guard Self.routes else { return }
+        guard Self.routes, checkoutNote != Self.opening else { return }
         let api = api
+        checkoutNote = Self.opening
         Task {
-            do { NSWorkspace.shared.open(try await api.checkout(item)) } catch let f as SnartAPI.Failure { observe(f) } catch {}
+            do {
+                NSWorkspace.shared.open(try await api.checkout(item))
+                checkoutNote = nil
+            } catch let f as SnartAPI.Failure {
+                checkoutNote = Self.say(checkout: f)
+                observe(f)
+            } catch {
+                checkoutNote = Self.say(checkout: .network)
+            }
+        }
+    }
+
+    static let opening = "Opening Stripe's payment page…"
+
+    static func say(checkout failure: SnartAPI.Failure) -> String {
+        switch failure {
+        case .alreadyPro: "You're already on Pro."
+        case .signedOut: "You're signed out. Sign in again first."
+        case .network: "Can't reach Snart right now. Try again in a moment."
+        default: "The payment page didn't open. Try again in a moment."
         }
     }
 

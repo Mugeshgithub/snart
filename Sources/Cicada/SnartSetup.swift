@@ -250,7 +250,10 @@ struct SetupView: View {
                 }
             }
             .font(.system(size: 12))
-            if account.plan == .free && model.setupPlan == .pro {
+            if let note = account.checkoutNote {
+                Text(verbatim: note).font(.system(size: 11))
+                    .foregroundStyle(note == SnartAccount.opening ? Palette.secondary : Palette.warn).padding(.leading, 4)
+            } else if account.plan == .free && model.setupPlan == .pro {
                 Text(verbatim: "Opens Stripe's checkout in your browser. Pro starts as soon as it's paid.")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).padding(.leading, 4)
             }

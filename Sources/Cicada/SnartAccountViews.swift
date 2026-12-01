@@ -47,9 +47,14 @@ struct AccountCard: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text(account.plan == .free ? "Pro is €12 a month: 4 hours and your own voice. Extra hours €3."
-                                           : "4 hours a month and your own voice. Extra hours €3.")
-                    .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(1)
+                if let note = account.checkoutNote {
+                    Text(verbatim: note).font(.system(size: 11))
+                        .foregroundStyle(note == SnartAccount.opening ? Palette.secondary : Palette.warn).lineLimit(1)
+                } else {
+                    Text(account.plan == .free ? "Pro is €12 a month: 4 hours and your own voice. Extra hours €3."
+                                               : "4 hours a month and your own voice. Extra hours €3.")
+                        .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(1)
+                }
                 // Quiet text buttons: leaving is always possible, never the loud choice.
                 HStack(spacing: 6) {
                     footerButton("Sign out") { confirmSignOut = .here }
