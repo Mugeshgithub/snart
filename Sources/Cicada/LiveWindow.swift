@@ -46,7 +46,7 @@ final class LiveWindowController: NSObject, NSWindowDelegate {
                                                                 close: { [weak self] in self?.hide() }))
             host.wantsLayer = true
             host.layer?.backgroundColor = .clear
-            // The window's size is the bubble's to set (Mini is 44 pt tall): SwiftUI's frames don't limit it.
+            // The window's size is the bubble's to set (Mini is shorter than the full layout): SwiftUI's frames don't limit it.
             host.sizingOptions = []
             p.contentView = host
             if p.setFrameUsingName(Self.autosave) {
@@ -63,8 +63,8 @@ final class LiveWindowController: NSObject, NSWindowDelegate {
 
     var size: BubbleSize { frames.size }
 
-    /// Mini, Normal or Large: the frame it had in that size (or its default at the same top-right
-    /// corner), and that size's limits. Out of screen capture in every size: the same panel.
+    /// Mini, Normal or Large: that size's last width and height (or its default), grown from where
+    /// the bubble is now (`BubbleFrames.frame`), and that size's limits. Out of screen capture in every size: the same panel.
     func setSize(_ size: BubbleSize) {
         guard panel != nil else { frames.size = size; frames.save(); model?.bubbleSize = size; return }
         apply(size, animate: true)
@@ -263,35 +263,46 @@ struct LiveView: View {
 
     // MARK: Mini
 
-    /// One line: the brand, live or not, the pair, and the newest translation. A click opens Normal.
+    /// Compact: the header's pair and size controls, then the newest translation on two readable
+    /// lines. A click on the text opens Normal.
     private var mini: some View {
-        HStack(spacing: 8) {
-            BrandMark(size: 14)
-            if model.liveOn {
-                Text(verbatim: "LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.accent)
-            } else if running {
-                Circle().fill(Palette.accent).frame(width: 6, height: 6)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                BrandMark(size: 14)
+                if model.liveOn {
+                    Text(verbatim: "LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.accent)
+                } else if running {
+                    Circle().fill(Palette.accent).frame(width: 6, height: 6)
+                }
+                direction
+                Spacer(minLength: 4)
+                HStack(spacing: 0) {
+                    iconButton("arrow.up.left.and.arrow.down.right", help: "Larger (⌃⌥M cycles the sizes)") { setSize(.normal) }
+                    iconButton("xmark", help: "Hide (open it again from the menu bar)") { close() }
+                }
             }
-            direction
-            Text(verbatim: miniLine).font(.system(size: 11.5, design: .rounded))
-                .foregroundStyle(miniLine.isEmpty ? Palette.tertiary : Palette.ink)
-                .lineLimit(1).truncationMode(.head)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 22)
+            Text(verbatim: miniLine).font(.system(size: 13, design: .rounded))
+                .foregroundStyle(miniLine == idleLine ? Palette.tertiary : Palette.ink)
+                .lineLimit(2).truncationMode(.head)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .contentShape(Rectangle())
+                .onTapGesture { setSize(.normal) }
+                .help("Click to open")
         }
-        .padding(.horizontal, 12)
-        .frame(minWidth: 300, maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(minWidth: 300, maxWidth: .infinity, minHeight: 80, maxHeight: .infinity)
         .background(DropBackground(radius: 22))
-        .contentShape(Rectangle())
-        .onTapGesture { setSize(.normal) }
-        .help("Click to open (⌃⌥M cycles the sizes)")
     }
+
+    private var idleLine: String { running ? "Listening…" : "Not listening" }
 
     /// The newest translated line: Live mode's caption, else the meeting's last line, else what is heard.
     private var miniLine: String {
         if model.liveOn, !model.liveCaption.dst.isEmpty { return model.liveCaption.dst }
         if let last = session?.lines.last, let dst = last.dst, !dst.isEmpty { return dst }
         if !model.draft.dst.isEmpty { return model.draft.dst }
-        return running ? "Listening…" : "Not listening"
+        return idleLine
     }
 
     private var mine: String { model.myCode.uppercased() }

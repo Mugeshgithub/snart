@@ -1,8 +1,8 @@
 // Copyright 2026 CognivexAI. Apache License 2.0.
 import AppKit
 
-/// The live bubble's three sizes: a one-line pill, today's bubble, and a tall transcript of the
-/// whole meeting. Switched from the header, by double-clicking it, or with ⌃⌥M.
+/// The live bubble's three sizes: a compact card (the newest line, still readable), today's
+/// bubble, and a tall transcript of the whole meeting. Switched from the header, by double-clicking it, or with ⌃⌥M.
 enum BubbleSize: String, CaseIterable {
     case mini, normal, large
 
@@ -22,7 +22,8 @@ enum BubbleSize: String, CaseIterable {
     /// A double-click on the header: Normal ⇄ Large (Mini opens to Normal).
     var toggled: BubbleSize { self == .normal ? .large : .normal }
 
-    static let miniSize = NSSize(width: 300, height: 44)
+    /// Room for the pair, the controls and two lines of the newest translation.
+    static let miniSize = NSSize(width: 340, height: 96)
     static let normalSize = NSSize(width: 340, height: 214)
     static let largeSize = NSSize(width: 480, height: 600)
 
@@ -32,9 +33,9 @@ enum BubbleSize: String, CaseIterable {
         case .mini: return (Self.miniSize, Self.miniSize)
         case .normal: return (NSSize(width: 300, height: 150), NSSize(width: 560, height: 640))
         case .large:
-            // About half the screen at most, never under the smallest Large.
-            let maxSize = NSSize(width: max(340, screen.width / 2), height: max(300, screen.height))
-            return (NSSize(width: 340, height: 300), maxSize)
+            // A real reading space at least (clearly bigger than Normal), about half the screen at most.
+            let maxSize = NSSize(width: max(420, screen.width / 2), height: max(440, screen.height))
+            return (NSSize(width: 420, height: 440), maxSize)
         }
     }
 }
@@ -73,17 +74,19 @@ struct BubbleFrames: Equatable {
         }
     }
 
-    /// The frame for `size`, switching from `current`: the one it had before, else its default
-    /// size with the top-right corner kept where it is (the bubble usually sits top right), then
-    /// held within the screen and the size's limits.
+    /// The frame for `size`, switching from `current`: the size it had before (else its default),
+    /// grown or shrunk from where the bubble is now, never moved somewhere it was earlier. The top
+    /// edge stays put, and so does the side nearer the screen's edge (right edge on the right half,
+    /// left edge on the left), so switching sizes never makes the bubble jump. Then held within the
+    /// screen and the size's limits.
     func frame(for size: BubbleSize, from current: NSRect, screen: NSRect) -> NSRect {
         let saved: NSRect? = size == .normal ? normal : size == .large ? large : nil
         let def = size == .mini ? BubbleSize.miniSize : size == .normal ? BubbleSize.normalSize : BubbleSize.largeSize
-        var r = saved ?? NSRect(x: current.maxX - def.width, y: current.maxY - def.height, width: def.width, height: def.height)
         let (lo, hi) = size.limits(screen: screen)
-        r.size.width = min(max(r.width, lo.width), hi.width)
-        r.size.height = min(max(r.height, lo.height), hi.height)
-        if size == .mini { r.origin = NSPoint(x: current.maxX - r.width, y: current.maxY - r.height) }
+        let w = min(max(saved?.width ?? def.width, lo.width), hi.width)
+        let h = min(max(saved?.height ?? def.height, lo.height), hi.height)
+        let x = current.midX >= screen.midX ? current.maxX - w : current.minX
+        var r = NSRect(x: x, y: current.maxY - h, width: w, height: h)
         r.origin.x = min(max(r.minX, screen.minX), screen.maxX - r.width)
         r.origin.y = min(max(r.minY, screen.minY), screen.maxY - r.height)
         return r

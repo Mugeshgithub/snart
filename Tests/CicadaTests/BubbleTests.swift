@@ -17,34 +17,38 @@ import Testing
     }
 
     @Test func eachSizeHasItsLimits() {
-        #expect(BubbleSize.mini.limits(screen: screen).min == NSSize(width: 300, height: 44))
-        #expect(BubbleSize.mini.limits(screen: screen).max == NSSize(width: 300, height: 44))
+        #expect(BubbleSize.mini.limits(screen: screen).min == NSSize(width: 340, height: 96))
+        #expect(BubbleSize.mini.limits(screen: screen).max == NSSize(width: 340, height: 96))
         let large = BubbleSize.large.limits(screen: screen)
-        #expect(large.min == NSSize(width: 340, height: 300))
+        #expect(large.min == NSSize(width: 420, height: 440))
         #expect(large.max.width == 720)
     }
 
-    @Test func switchingKeepsTheTopRightCornerAndTheScreen() {
+    @Test func switchingGrowsFromWhereTheBubbleIsAndNeverJumps() {
         let normal = NSRect(x: 1000, y: 600, width: 340, height: 214)
         var f = BubbleFrames(size: .normal, normal: normal, large: nil)
-        // Large by default: 480×600 from the same top-right corner, pushed down into the screen.
+        // On the right half: Large grows left and down from the same top-right corner, kept on screen.
         let large = f.frame(for: .large, from: normal, screen: screen)
         #expect(large.size == NSSize(width: 480, height: 600))
-        #expect(large.maxX == normal.maxX)
-        #expect(large.maxY <= screen.maxY && large.minY >= screen.minY)
-        // Mini: the pill at the top right of whatever it came from.
+        #expect(large.maxX == normal.maxX && large.maxY == normal.maxY)
+        #expect(large.minY >= screen.minY)
+        // Mini: the compact card at the same top-right corner.
         let mini = f.frame(for: .mini, from: normal, screen: screen)
-        #expect(mini == NSRect(x: normal.maxX - 300, y: normal.maxY - 44, width: 300, height: 44))
-        // Back to Normal: where it was.
+        #expect(mini == NSRect(x: normal.maxX - 340, y: normal.maxY - 96, width: 340, height: 96))
+        // Back to Normal: its size, at the same corner.
         #expect(f.frame(for: .normal, from: mini, screen: screen) == normal)
-        // A Large the user dragged is kept, within the limits.
+        // On the left half the left edge stays put instead.
+        let left = NSRect(x: 40, y: 600, width: 340, height: 214)
+        let grown = f.frame(for: .large, from: left, screen: screen)
+        #expect(grown.minX == 40 && grown.maxY == left.maxY)
+        // A Large the user dragged elsewhere keeps its size, not its old place.
         f.size = .large
         f.record(NSRect(x: 100, y: 100, width: 2000, height: 500))
         let kept = f.frame(for: .large, from: normal, screen: screen)
-        #expect(kept.width == 720 && kept.height == 500 && kept.minX == 100)
+        #expect(kept.width == 720 && kept.height == 500 && kept.maxX == normal.maxX && kept.maxY == normal.maxY)
         // Mini's frame is never remembered as anyone's.
         f.size = .mini
-        f.record(NSRect(x: 5, y: 5, width: 300, height: 44))
+        f.record(NSRect(x: 5, y: 5, width: 340, height: 96))
         #expect(f.normal == normal && f.large?.height == 500)
     }
 
