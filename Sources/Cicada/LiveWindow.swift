@@ -215,10 +215,11 @@ struct LiveView: View {
                            help: showNotes ? "Back to the conversation" : "Meeting notes") {
                     withAnimation(.easeOut(duration: 0.15)) { showNotes.toggle() }
                 }
-                iconButton("arrow.down.right.and.arrow.up.left", help: "Smaller (⌃⌥M cycles the sizes)",
-                           enabled: size.smaller != nil) { size.smaller.map(setSize) }
-                iconButton("arrow.up.left.and.arrow.down.right", help: "Larger: the whole meeting (double-click the top bar)",
-                           enabled: size.larger != nil) { size.larger.map(setSize) }
+                // One size button: it shows what a click does, larger from Normal, back from Large.
+                iconButton(size == .large ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                           help: size == .large ? "Smaller (⌃⌥M cycles all sizes)" : "Larger: the whole meeting (⌃⌥M cycles all sizes)") {
+                    setSize(size.toggled)
+                }
                 iconButton("gearshape", help: "Settings") { model.openSettings(.ai) }
                 iconButton("xmark", help: "Hide (open it again from the menu bar)") { close() }
             }
