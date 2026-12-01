@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
-  <assemblyIdentity version="0.1.0.0" name="com.wquguru.cicada"/>
+  <assemblyIdentity version="0.2.0.0" name="com.wquguru.cicada"/>
   <!-- Without this, Windows guesses that an exe named "…Setup…" is an installer and asks for admin
        rights (UAC). Cicada installs for this user only and never needs them. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
