@@ -199,8 +199,9 @@ final class AppModel: ObservableObject {
     @Published var liveOn = false
     var liveCaptionDone = false
     var liveSetting: AnyCancellable?
-    /// Setup's keys step shows the user's own keys instead of signing in.
-    @Published var setupOwnKeys = !SnartAccount.routes && (AIKey.read(AIProvider.Kind.openrouter.rawValue) != nil || AIKey.read(AIProvider.Kind.anthropic.rawValue) != nil || AIKey.read("elevenlabs") != nil)
+    /// Setup's plan step: what the user picked (Free, Pro, their own keys), nil until they pick.
+    /// Someone who already has keys on this Mac starts on their keys.
+    @Published var setupPlan: SetupPlan? = !SnartAccount.routes && (AIKey.read(AIProvider.Kind.openrouter.rawValue) != nil || AIKey.read(AIProvider.Kind.anthropic.rawValue) != nil || AIKey.read("elevenlabs") != nil) ? .keys : nil
     private var warmedAt = Date.distantPast
     /// The line being heard, before it is final.
     @Published private(set) var draft = LiveDraft()
@@ -2569,13 +2570,16 @@ final class AppModel: ObservableObject {
         case "snartState":
             debugLog("snart: routes=\(SnartAccount.routes) simulated=\(account.simulated) plan=\(account.plan) left=\(account.secondsLeft.map(String.init) ?? "?") out=\(account.outOfMinutes) meeting=\(account.meter.meeting != nil) server=\(SnartServer.api.absoluteString)")
         case "setupRender":
-            // setupRender:<step 1-6>[,own]=<png>: the setup window's step; `own` shows the own-keys view.
+            // setupRender:<step 1-6>[,free|pro|own][,out]=<png>: the setup window's step; on the plan step,
+            // free / pro show signing in for that plan and own the own-keys view (none: the three cards);
+            // out draws it signed out.
             let p = arg.split(separator: "=", maxSplits: 1).map(String.init)
             guard p.count == 2 else { break }
             let q = p[0].split(separator: ",").map(String.init)
             onboardingStep = Int(q.first ?? "") ?? 1
-            setupOwnKeys = q.contains("own")
-            let r = ImageRenderer(content: SetupView(model: self, settings: settings, ling: ling, installer: installer, close: {}, finish: {})
+            setupPlan = q.contains("own") ? .keys : q.contains("pro") ? .pro : q.contains("free") ? .free : nil
+            let r = ImageRenderer(content: SetupView(model: self, settings: settings, ling: ling, installer: installer, close: {}, finish: {},
+                                                renderSignedOut: q.contains("out"))
                 .background(Color(red: 0.86, green: 0.89, blue: 0.94)))
             r.scale = 2
             if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {

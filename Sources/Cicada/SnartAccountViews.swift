@@ -6,6 +6,10 @@ struct AccountCard: View {
     @ObservedObject var account: SnartAccount
     @State private var signingIn = false
     @State private var deleteAccount = false
+    /// Signing out asks first: it stops Snart's translation and voice here until the next sign-in.
+    @State private var confirmSignOut: SignOut?
+
+    enum SignOut: Identifiable { case here, everywhere; var id: Self { self } }
 
     var body: some View {
         SettingsCard {
@@ -48,9 +52,9 @@ struct AccountCard: View {
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(1)
                 // Quiet text buttons: leaving is always possible, never the loud choice.
                 HStack(spacing: 6) {
-                    footerButton("Sign out") { account.signOut() }
+                    footerButton("Sign out") { confirmSignOut = .here }
                     Text(verbatim: "·").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
-                    footerButton("Sign out on all devices") { account.signOut(everywhere: true) }
+                    footerButton("Sign out on all devices") { confirmSignOut = .everywhere }
                     Spacer(minLength: 8)
                     footerButton("Delete my account", quiet: true) { deleteAccount = true }
                 }
@@ -58,6 +62,12 @@ struct AccountCard: View {
             .padding(.horizontal, 16).padding(.vertical, 10)
         }
         .sheet(isPresented: $deleteAccount) { DeleteAccountView(account: account) { deleteAccount = false } }
+        .sheet(item: $confirmSignOut) { which in
+            SignOutView(email: account.email, everywhere: which == .everywhere) {
+                account.signOut(everywhere: which == .everywhere)
+                confirmSignOut = nil
+            } cancel: { confirmSignOut = nil }
+        }
     }
 
     private func footerButton(_ title: String, quiet: Bool = false, action: @escaping () -> Void) -> some View {
@@ -95,6 +105,39 @@ struct MinutesLeftPill: View {
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.6))
                 .help("Minutes left on your Snart plan this month")
         }
+    }
+}
+
+/// "Sign out?": what stops here (or on every device), so leaving is a decision, not a slip.
+struct SignOutView: View {
+    let email: String?
+    let everywhere: Bool
+    let confirm: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(verbatim: everywhere ? "Sign out on all devices?" : "Sign out of Snart?").font(.system(size: 18, weight: .bold))
+            Text(verbatim: Self.detail(email: email, everywhere: everywhere))
+                .font(.system(size: 12.5)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Spacer(minLength: 8)
+                Button("Cancel", action: cancel)
+                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    .keyboardShortcut(.cancelAction)
+                SoftButton("Sign out", dark: true, action: confirm)
+            }
+        }
+        .padding(24)
+        .frame(width: 420, alignment: .leading)
+        .foregroundStyle(Palette.ink)
+    }
+
+    static func detail(email: String?, everywhere: Bool) -> String {
+        let who = email.map { " as \($0)" } ?? ""
+        return everywhere
+            ? "Every Mac and PC signed in\(who) is signed out. Your plan and minutes stay with your account."
+            : "You're signed in\(who). Snart stops translating with your plan on this Mac until you sign in again or add your own keys."
     }
 }
 

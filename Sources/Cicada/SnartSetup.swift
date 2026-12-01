@@ -14,6 +14,8 @@ struct SetupView: View {
     @ObservedObject var account = SnartAccount.shared
     let close: () -> Void
     let finish: () -> Void
+    /// `setupRender:…,out`: the plan step as someone signed out sees it, without signing out.
+    var renderSignedOut = false
 
     /// The step, 0-based, kept on the model so the `step:` debug command can show any of them.
     private var step: Int {
@@ -25,7 +27,7 @@ struct SetupView: View {
     @State private var elevenVoice = ElevenLabs.voice ?? ""
     @State private var elevenSaved = ElevenLabs.configured
 
-    private static let steps = ["Welcome", "Hearing", "Languages", "Keys", "Voice out", "Done"]
+    private static let steps = ["Welcome", "Hearing", "Languages", "Plan", "Voice out", "Done"]
     private static let blue = Color(red: 0.23, green: 0.51, blue: 0.96)
 
     var body: some View {
@@ -166,31 +168,91 @@ struct SetupView: View {
         }
     }
 
-    /// Signing in is the way in; the user's own keys are a click away, as they always were.
+    /// The plan step: three cards first (Free, Pro, your own keys), each saying what it gives and
+    /// costs, so the choice is made knowingly; then signing in, or the keys.
     @ViewBuilder private var keys: some View {
-        if model.setupOwnKeys && !account.signedIn { ownKeys } else { signIn }
+        if account.signedIn && !renderSignedOut { signedIn } else {
+            switch model.setupPlan {
+            case nil: choosePlan
+            case .keys: ownKeys
+            case .free, .pro: signIn
+            }
+        }
+    }
+
+    private var choosePlan: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            heading("How do you want to use Snart?", "Pick one to start. You can change it any time in Settings.")
+            VStack(spacing: 8) {
+                planCard(.free, "Free", "€0", "30 minutes a month · 6 natural voices · sign in with your email")
+                planCard(.pro, "Pro", "€12 a month", "4 hours a month · your own cloned voice · extra hours €3")
+                planCard(.keys, "Your own keys", "No limit", "Bring an AI key and an ElevenLabs key · you pay them directly")
+            }
+        }
+    }
+
+    private func planCard(_ plan: SetupPlan, _ name: String, _ price: String, _ detail: String) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { model.setupPlan = plan } } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                        Text(verbatim: price).font(.system(size: 12, weight: .medium)).foregroundStyle(Self.blue)
+                    }
+                    Text(verbatim: detail).font(.system(size: 11.5)).foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.tertiary)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.6)))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.9), lineWidth: 0.6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var signIn: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            heading("Sign in", "Translation, hearing and a voice for you, with no keys to set up.")
+        let pro = model.setupPlan == .pro
+        return VStack(alignment: .leading, spacing: 14) {
+            heading(pro ? "Sign in, then go Pro" : "Sign in for Free",
+                    pro ? "First your email, then Stripe's secure checkout for €12 a month."
+                        : "30 minutes a month, no card and no keys.")
             card {
-                if account.signedIn {
-                    row("person.crop.circle", account.email ?? "Signed in", accountLine) { ok }
-                } else {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label { Text(verbatim: "Sign in (free 30 min a month)") } icon: { Image(systemName: "person.crop.circle") }
-                            .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
-                        SnartSignIn(account: account, hint: "We email you a 6-digit code. No password, no keys.") { title, disabled, action in
-                            AnyView(secondary(title, action: action).disabled(disabled).opacity(disabled ? 0.5 : 1))
-                        }
+                VStack(alignment: .leading, spacing: 10) {
+                    Label { Text(verbatim: "Your email") } icon: { Image(systemName: "person.crop.circle") }
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
+                    SnartSignIn(account: account, hint: "We email you a 6-digit code. No password.") { title, disabled, action in
+                        AnyView(secondary(title, action: action).disabled(disabled).opacity(disabled ? 0.5 : 1))
                     }
-                    .padding(14)
+                }
+                .padding(14)
+            }
+            .font(.system(size: 12))
+            link("‹ Other plans") { model.setupPlan = nil }
+        }
+    }
+
+    /// Signed in: who, the plan and minutes; Pro one click away for whoever picked it.
+    private var signedIn: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            heading("You're signed in", "Change your plan any time in Settings › AI Service.")
+            card {
+                row("person.crop.circle", account.email ?? "Signed in", accountLine) { ok }
+                if account.plan == .free {
+                    Divider().opacity(0.5)
+                    row("star", "Pro · €12 a month", "4 hours a month and your own cloned voice") {
+                        if model.setupPlan == .pro { primary("Go Pro") { account.checkout(.pro) } }
+                        else { secondary("Go Pro") { account.checkout(.pro) } }
+                    }
                 }
             }
             .font(.system(size: 12))
-            if !account.signedIn {
-                link("Use my own keys") { model.setupOwnKeys = true }
+            if account.plan == .free && model.setupPlan == .pro {
+                Text(verbatim: "Opens Stripe's checkout in your browser. Pro starts as soon as it's paid.")
+                    .font(.system(size: 11)).foregroundStyle(Palette.tertiary).padding(.leading, 4)
             }
         }
     }
@@ -265,7 +327,7 @@ struct SetupView: View {
                 .padding(14)
             }
             .font(.system(size: 12))
-            link("Sign in instead") { model.setupOwnKeys = false }
+            link("‹ Other plans") { model.setupPlan = nil }
         }
     }
 
@@ -403,3 +465,6 @@ final class SetupWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 }
+
+/// What setup's plan step was answered with.
+enum SetupPlan { case free, pro, keys }

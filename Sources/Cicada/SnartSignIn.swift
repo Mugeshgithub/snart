@@ -29,10 +29,10 @@ struct SnartSignIn: View {
                 HStack(spacing: 8) {
                     TextField("6-digit code", text: $code).textFieldStyle(.roundedBorder)
                         .font(.system(size: 13).monospacedDigit())
+                        // Digits only, but never signs in by itself: a pasted code waits for "Sign in".
                         .onChange(of: code) { _, v in
                             let digits = String(v.filter(\.isNumber).prefix(6))
                             if digits != v { code = digits }
-                            if digits.count == 6, !busy { verify() }
                         }
                         .onSubmit(verify)
                     button(busy ? "Checking…" : "Sign in", code.count != 6 || busy, verify)
