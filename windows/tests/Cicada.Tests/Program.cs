@@ -4156,8 +4156,13 @@ static class Tests
         Equal(meeting.ToString(), JsonNode.Parse(beat.Body)!["meeting"]!.GetValue<string>(), "the meeting's uuid");
         Equal(1470, account.Info.SecondsLeft, "minutes left from the beat");
 
-        Equal("https://checkout.example/s/1", await account.Checkout("hour"), "checkout url");
+        Equal(("https://checkout.example/s/1", (string?)null), await account.Checkout("hour"), "checkout url");
         Equal("hour", JsonNode.Parse(server.Seen.Last().Body)!["item"]!.GetValue<string>(), "what is bought");
+        // A checkout that didn't open says why beside the buttons, as the Mac does.
+        Equal("You're already on Pro.", SnartAccount.SayCheckout(HttpStatusCode.BadRequest, "already_pro"), "checkout: already Pro");
+        Equal("You're signed out. Sign in again first.", SnartAccount.SayCheckout(HttpStatusCode.Unauthorized, null), "checkout: signed out");
+        Equal("Can't reach Snart right now. Try again in a moment.", SnartAccount.SayCheckout(0, null), "checkout: offline");
+        Equal(SnartAccount.NoCheckout, SnartAccount.SayCheckout(HttpStatusCode.InternalServerError, null), "checkout: anything else");
 
         await account.SignOut();
         Equal(("DELETE", "/api/me", "tok-123"), (server.Seen.Last().Method, server.Seen.Last().Path, server.Seen.Last().Token), "sign out tells the server");

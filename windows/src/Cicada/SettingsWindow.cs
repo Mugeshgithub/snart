@@ -463,7 +463,10 @@ sealed partial class SettingsWindow : Window
         footer.Children.Add(right);
         footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => app.AskSignOut(this)), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out on all devices", () => app.AskSignOut(this, all: true))));
         yield return footer;
-        var foot = Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
+        // While Go Pro / Buy an hour works, or when it failed, that line takes the helper's place.
+        var foot = app.CheckoutNote is { } note
+            ? Ui.Text(note, 12, note == SnartAccount.Opening ? Palette.Secondary : Palette.WarnIcon)
+            : Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
         foot.Margin = new Thickness(6, 4, 0, 0);
         yield return foot;
     }

@@ -243,7 +243,9 @@ sealed class SnartSetup : Window
             rows.Add(Row(Icons.Mic, "Pro · €12 a month", "4 hours a month and your own cloned voice", go));
         }
         var stack = Stack(16, Heading("You're signed in", "Change your plan any time in Settings."), CardOf([.. rows]));
-        if (info is { Pro: false } && plan == Plan.Pro)
+        if (app.CheckoutNote is { } why)
+            stack.Children.Add(Ui.Text(why, 11, why == SnartAccount.Opening ? Palette.Secondary : Palette.WarnIcon));
+        else if (info is { Pro: false } && plan == Plan.Pro)
             stack.Children.Add(Ui.Text("Opens Stripe's checkout in your browser. Pro starts as soon as it's paid.", 11, Palette.Tertiary));
         stack.Children.Add(SmallLink("Sign out", () => app.AskSignOut(this), default));
         return stack;

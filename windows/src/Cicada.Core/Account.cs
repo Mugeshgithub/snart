@@ -329,13 +329,28 @@ public sealed class SnartAccount
         }
     }
 
-    /// The checkout page for "pro" or "hour", to open in the browser. Null when it couldn't be had.
-    public async Task<string?> Checkout(string item, CancellationToken cancel = default)
+    /// The checkout page for "pro" or "hour", to open in the browser; when it couldn't be had, why
+    /// instead, to show beside the buttons.
+    public async Task<(string? Url, string? Problem)> Checkout(string item, CancellationToken cancel = default)
     {
         var (status, body) = await Send(() => Request(HttpMethod.Post, "api/billing/checkout", Json(new JsonObject { ["item"] = item })), cancel);
         return status == HttpStatusCode.OK && Str(Parse(body)?["url"]) is { } url
-            && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" ? url : null;
+            && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" ? (url, null) : (null, SayCheckout(status, ErrorCode(body)));
     }
+
+    /// Shown while the checkout is on its way, so a click on Go Pro is never met with nothing.
+    public const string Opening = "Opening Stripe's payment page…";
+
+    /// Why the checkout didn't open, as the Mac's SnartAccount.say(checkout:).
+    public static string SayCheckout(HttpStatusCode status, string? code) => (status, code) switch
+    {
+        (_, "already_pro") => "You're already on Pro.",
+        (_, "signed_out") or (HttpStatusCode.Unauthorized, _) => "You're signed out. Sign in again first.",
+        (0, _) => "Can't reach Snart right now. Try again in a moment.",
+        _ => NoCheckout,
+    };
+
+    public const string NoCheckout = "The payment page didn't open. Try again in a moment.";
 
     /// What every routed call does with the server's refusals: 401 signs out here, 402 means the
     /// minutes are used up. True when the status was one of those.

@@ -92,12 +92,26 @@ sealed partial class Controller
     /// What more minutes cost now: Pro for a free account, an hour for Pro.
     public string UpgradeItem => Account.Info?.Pro == true ? "hour" : "pro";
 
+    /// Go Pro / Add an hour on its way, or why it didn't open: shown beside the buttons, so a click
+    /// is never met with nothing.
+    public string? CheckoutNote { get; private set; }
+
     /// Opens the server's checkout ("pro" or "hour") in the browser.
     public async Task Buy(string item)
     {
-        var url = await Account.Checkout(item);
-        if (url is null || !Open(url)) Toast("Couldn't open the checkout", "Check your connection and try again.");
+        if (CheckoutNote == SnartAccount.Opening) return;
+        SetCheckoutNote(SnartAccount.Opening);
+        var (url, problem) = await Account.Checkout(item);
+        SetCheckoutNote(url is null ? problem : Open(url) ? null : SnartAccount.NoCheckout);
+        // The bubble's pill and the notifications have no line to show it: say it here too.
+        if (CheckoutNote is { } why) Toast("Couldn't open the checkout", why);
         refreshedAt = DateTime.MinValue;
+    }
+
+    void SetCheckoutNote(string? note)
+    {
+        CheckoutNote = note;
+        AccountChanged?.Invoke();
     }
 
     /// The bubble's pill: only signed in, under 10 minutes, or out.
