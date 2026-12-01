@@ -22,8 +22,7 @@ sealed class SignInForm
         this.render = render;
         Email.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Send(); };
         Code.KeyDown += (_, e) => { if (e.Key == Key.Enter) _ = Verify(); };
-        // Six digits typed or pasted: no need to press anything.
-        Code.TextChanged += (_, _) => { if (!Busy && Digits.Length == 6) _ = Verify(); };
+        // Never signs in by itself, as on the Mac: a pasted code waits for Sign in (or Enter).
         Code.MaxLength = 12;
         // An email and six digits never need an IME, and a box re-rendered mid-composition takes
         // WPF down (CompositionAdorner fail-fast, seen with the Chinese IME in the test VM).
