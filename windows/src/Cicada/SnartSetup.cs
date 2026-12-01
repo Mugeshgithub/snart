@@ -7,16 +7,20 @@ using System.Windows.Media;
 namespace Cicada.App;
 
 /// Snart's first-run setup, as on the Mac (SnartSetup.swift): one glass card, six steps. Welcome,
-/// hearing the call, the language pair, signing in (or the AI and ElevenLabs keys), the virtual
+/// hearing the call, the language pair, the plan (Free or Pro by signing in, or the AI and ElevenLabs keys), the virtual
 /// microphone, done. Each step can be skipped; settings hold the same choices later.
 sealed class SnartSetup : Window
 {
-    static readonly string[] Steps = ["Welcome", "Hearing", "Languages", "Keys", "Voice out", "Done"];
+    static readonly string[] Steps = ["Welcome", "Hearing", "Languages", "Plan", "Voice out", "Done"];
     static readonly SolidColorBrush Blue = new(Color.FromRgb(0x3B, 0x82, 0xF6));
     // Nearly opaque: WPF can't blur what is behind, as the Mac's glass does.
     static readonly SolidColorBrush Glass = new(Color.FromArgb(0xFC, 0xF7, 0xF9, 0xFC));
     static readonly SolidColorBrush Card = new(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
     static readonly SolidColorBrush Ok = new(Color.FromRgb(0x1F, 0x9D, 0x55));
+    static readonly SolidColorBrush Edge = new(Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+
+    /// What the plan step was answered with.
+    public enum Plan { Free, Pro, Keys }
 
     readonly Controller app;
     readonly Action finished;
@@ -24,8 +28,8 @@ sealed class SnartSetup : Window
     readonly PasswordBox aiKey = new(), elevenKey = new();
     readonly TextBox elevenVoice = new();
     readonly SignInForm signIn;
-    /// "Use my own keys": today's keys step instead of signing in.
-    bool ownKeys;
+    /// The plan step's answer, null until the user picks one.
+    Plan? plan;
     /// The voice picked with own keys: a stock id, SettingsWindow.CloneChoice, or "" for none yet.
     string elevenPick;
     string? note;
@@ -50,8 +54,8 @@ sealed class SnartSetup : Window
         elevenPick = ElevenLabsClient.IsStock(saved) ? saved : saved.Length > 0 ? SettingsWindow.CloneChoice : "";
         elevenVoice.Text = ElevenLabsClient.IsStock(saved) ? "" : saved;
         InputMethod.SetIsInputMethodEnabled(elevenVoice, false);
-        // Someone who already brought keys sees them; everyone else is offered the keyless way first.
-        ownKeys = app.Ling.HasKey && !app.Account.SignedIn;
+        // Someone who already brought keys starts on them; everyone else picks a plan first.
+        plan = app.Ling.HasKey && !app.Account.SignedIn ? Plan.Keys : null;
         signIn = new SignInForm(app, () => { if (step == 3) Render(); });
         app.AccountChanged += OnAccount;
         Closed += (_, _) => app.AccountChanged -= OnAccount;
@@ -80,8 +84,8 @@ sealed class SnartSetup : Window
 
     void OnAccount() { if (step == 3) Render(); }
 
-    /// The debug pipe's `show "onboarding 3 keys"`: the own-keys form instead of signing in.
-    public void ShowOwnKeys(bool on) { ownKeys = on; Render(); }
+    /// The debug pipe's `show "onboarding 4 keys|free|pro|plans"`: that view of the plan step.
+    public void ShowPlan(Plan? p) { plan = p; note = null; Render(); }
 
     void Render()
     {
@@ -147,29 +151,76 @@ sealed class SnartSetup : Window
                 Row(Icons.Keyboard, "How you talk", s.HandsFree ? "Just talk; it speaks after a short pause" : $"Hold {PushToTalk.Label} while you speak", how)));
     }
 
-    UIElement Keys() => app.Account.SignedIn ? SignedIn() : ownKeys ? OwnKeys() : SignInStep();
+    /// The plan step, as on the Mac: three cards first (Free, Pro, your own keys), each saying what
+    /// it gives and costs, so the choice is made knowingly; then signing in, or the keys.
+    UIElement Keys() => app.Account.SignedIn ? SignedIn() : plan switch { null => ChoosePlan(), Plan.Keys => OwnKeys(), _ => SignInStep() };
 
-    /// The keyless way (the Mac's "Sign in"): the email, Send code, then the 6-digit code.
+    UIElement ChoosePlan() => Stack(14, Heading("How do you want to use Snart?", "Pick one to start. You can change it any time in Settings."),
+        Stack(8,
+            PlanCard(Plan.Free, "Free", "€0", "30 minutes a month · 6 natural voices · sign in with your email"),
+            PlanCard(Plan.Pro, "Pro", "€12 a month", "4 hours a month · your own cloned voice · extra hours €3"),
+            PlanCard(Plan.Keys, "Your own keys", "No limit", "Bring an AI key and an ElevenLabs key · you pay them directly")));
+
+    Button PlanCard(Plan p, string name, string price, string detail)
+    {
+        var title = Ui.Row(8, Ui.Text(name, 14, Palette.Ink, FontWeights.SemiBold, wrap: false), Ui.Text(price, 12, Blue, FontWeights.Medium, wrap: false));
+        var chevron = Ui.Icon(Icons.Chevron, 13, Palette.Tertiary, stroke: 1.8);
+        // The down chevron turned to point on: a card is a step forward, not a menu.
+        chevron.LayoutTransform = new RotateTransform(-90);
+        chevron.VerticalAlignment = VerticalAlignment.Center;
+        chevron.Margin = new Thickness(8, 0, 0, 0);
+        var dock = new DockPanel();
+        DockPanel.SetDock(chevron, Dock.Right);
+        dock.Children.Add(chevron);
+        dock.Children.Add(Stack(4, title, Ui.Text(detail, 11.5, Palette.Secondary)));
+        var b = new Button
+        {
+            Content = dock, Background = Card, BorderBrush = Edge, BorderThickness = new Thickness(0.8), Padding = new Thickness(14, 12, 14, 12),
+            Cursor = Cursors.Hand, HorizontalContentAlignment = HorizontalAlignment.Stretch, Template = CardTemplate(),
+        };
+        b.Click += (_, _) => { plan = p; note = null; Render(); };
+        System.Windows.Automation.AutomationProperties.SetName(b, $"{name}, {price}");
+        return b;
+    }
+
+    /// The card's look, with the content stretched (Ui.Template centres it) and a whiter hover.
+    static ControlTemplate CardTemplate()
+    {
+        var border = new FrameworkElementFactory(typeof(Border), "bg");
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(16));
+        foreach (var (dp, name) in new (DependencyProperty, string)[] { (Border.BackgroundProperty, "Background"), (Border.BorderBrushProperty, "BorderBrush"), (Border.BorderThicknessProperty, "BorderThickness"), (Border.PaddingProperty, "Padding") })
+            border.SetBinding(dp, new System.Windows.Data.Binding(name) { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+        border.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+        var t = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, Brushes.White, "bg"));
+        t.Triggers.Add(hover);
+        return t;
+    }
+
+    /// Free or Pro picked: the email, Send code, then the 6-digit code. Pro's checkout comes once signed in.
     UIElement SignInStep()
     {
         var f = signIn;
+        var pro = plan == Plan.Pro;
         var go = Secondary(f.Action, () => _ = f.Go());
         go.IsEnabled = !f.Busy;
         var body = Stack(10,
-            Ui.Text(f.CodeSent ? "Enter the code" : "Sign in (free 30 min a month)", 13, Palette.Ink, FontWeights.SemiBold, wrap: false),
-            Ui.Text(f.CodeSent ? "6 digits, from the email we sent." : "Your email, then the 6-digit code we send you.", 11.5, Palette.Secondary),
+            Ui.Text(f.CodeSent ? "Enter the code" : "Your email", 13, Palette.Ink, FontWeights.SemiBold, wrap: false),
+            Ui.Text(f.CodeSent ? "6 digits, from the email we sent." : "We email you a 6-digit code. No password.", 11.5, Palette.Secondary),
             Ui.Row(8, f.CodeSent ? Field(f.Code, "6-digit code", 250) : Field(f.Email, "you@example.com", 250), go));
         body.Margin = new Thickness(14);
-        var stack = Stack(14, Heading("Sign in", "No keys needed. Free: 30 minutes a month with six voices. Pro adds 4 hours and your own clone."), CardOf(body));
+        var stack = Stack(14, pro ? Heading("Sign in, then go Pro", "First your email, then Stripe's secure checkout for €12 a month.")
+                                  : Heading("Sign in for Free", "30 minutes a month, no card and no keys."), CardOf(body));
         if (f.Note is not null) stack.Children.Add(Ui.Text(f.Note, 12, Palette.Secondary));
         var links = new StackPanel { Orientation = Orientation.Horizontal };
         if (f.CodeSent) links.Children.Add(SmallLink("Change email", f.Back, new Thickness(0, 0, 16, 0)));
-        links.Children.Add(SmallLink("Use my own keys", () => { ownKeys = true; Render(); }, default));
+        links.Children.Add(SmallLink("‹ Other plans", () => ShowPlan(null), default));
         stack.Children.Add(links);
         return stack;
     }
 
-    /// Signed in: who, the minutes, and the voice they hear.
+    /// Signed in: who, the minutes, the voice they hear, and Pro one click away on Free.
     UIElement SignedIn()
     {
         var info = app.Account.Info;
@@ -177,11 +228,23 @@ sealed class SnartSetup : Window
         var saved = app.Settings.ElevenVoice.Trim();
         var picked = ElevenLabsClient.IsStock(saved) ? saved : clone && saved == info!.CloneVoiceId ? SettingsWindow.CloneChoice : ElevenLabsClient.Stock[0].Id;
         var voices = SettingsWindow.VoicePicker(picked, v => { app.SaveElevenLabs("", v == SettingsWindow.CloneChoice ? info!.CloneVoiceId! : v); Render(); }, 170, clone);
-        var stack = Stack(16, Heading("You're signed in", "Snart translates, hears and speaks for you. Nothing to paste."),
-            CardOf(
-                Row(Icons.Lock, info?.Email ?? "Signed in", info is null ? "Reading your account…" : SnartAccount.PlanLine(info), Tick()),
-                Line(),
-                Row(Icons.Wave, "Your voice", "They hear you in it, in every language", voices)));
+        var rows = new List<UIElement>
+        {
+            Row(Icons.Lock, info?.Email ?? "Signed in", info is null ? "Reading your account…" : SnartAccount.PlanLine(info), Tick()),
+            Line(),
+            Row(Icons.Wave, "Your voice", "They hear you in it, in every language", voices),
+        };
+        if (info is { Pro: false })
+        {
+            // Whoever picked Pro gets the loud button; Free sees it quietly.
+            var go = plan == Plan.Pro ? Primary("Go Pro", () => _ = app.Buy("pro")) : Secondary("Go Pro", () => _ = app.Buy("pro"));
+            if (plan == Plan.Pro) { go.MinWidth = 0; go.Height = 30; }
+            rows.Add(Line());
+            rows.Add(Row(Icons.Mic, "Pro · €12 a month", "4 hours a month and your own cloned voice", go));
+        }
+        var stack = Stack(16, Heading("You're signed in", "Change your plan any time in Settings."), CardOf([.. rows]));
+        if (info is { Pro: false } && plan == Plan.Pro)
+            stack.Children.Add(Ui.Text("Opens Stripe's checkout in your browser. Pro starts as soon as it's paid.", 11, Palette.Tertiary));
         stack.Children.Add(SmallLink("Sign out", () => _ = app.SignOut(), default));
         return stack;
     }
@@ -209,7 +272,7 @@ sealed class SnartSetup : Window
         ai.Margin = voice.Margin = new Thickness(14);
         var stack = Stack(14, Heading("Your keys", "Stored only on this PC. You can add them later in Settings."), CardOf(ai, Line(), voice));
         if (note is not null) stack.Children.Add(Ui.Text(note, 12, Palette.Secondary));
-        stack.Children.Add(SmallLink("Sign in instead", () => { ownKeys = false; note = null; Render(); }, default));
+        stack.Children.Add(SmallLink("‹ Other plans", () => ShowPlan(null), default));
         return stack;
     }
 

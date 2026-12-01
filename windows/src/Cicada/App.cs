@@ -1167,7 +1167,7 @@ sealed partial class Controller
     SnartSetup? setup;
 
     /// Snart's setup card (SnartSetup), as on the Mac; `step` 1-based like the Mac's.
-    public void ShowOnboarding(int? step = null, bool? ownKeys = null)
+    public void ShowOnboarding(int? step = null, string? plan = null)
     {
         if (setup is null)
         {
@@ -1175,7 +1175,8 @@ sealed partial class Controller
             setup.Closed += (_, _) => { setup = null; Changed(); };
         }
         if (step is { } n) setup.Go(n - 1);
-        if (ownKeys is { } own) setup.ShowOwnKeys(own);
+        // The plan step's views: the three cards, or what a pick leads to.
+        if (plan is not null) setup.ShowPlan(plan switch { "keys" => SnartSetup.Plan.Keys, "free" => SnartSetup.Plan.Free, "pro" => SnartSetup.Plan.Pro, _ => null });
         setup.Show();
         setup.Activate();
     }
@@ -1655,9 +1656,10 @@ static class DebugServer
                 else if (arg.StartsWith("own voice")) { var wav = arg[9..].Trim(); app.Dispatcher().BeginInvoke(() => OwnVoiceWindow.Open(app, wav.Length > 0 ? File.ReadAllBytes(wav) : null)); }
                 else if (arg.StartsWith("onboarding"))
                 {
-                    // `onboarding 4 keys`: the keys step with the own-keys form instead of signing in.
+                    // `onboarding 4 keys|free|pro|plans`: the plan step with the own-keys form, signing in
+                    // for Free or Pro, or the three cards.
                     var bits = arg[10..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                    app.ShowOnboarding(bits.Length > 0 && int.TryParse(bits[0], out var n) ? n : null, bits.Contains("keys") ? true : bits.Contains("signin") ? false : null);
+                    app.ShowOnboarding(bits.Length > 0 && int.TryParse(bits[0], out var n) ? n : null, bits.Skip(1).FirstOrDefault());
                 }
                 else app.ShowNotes();
                 break;
