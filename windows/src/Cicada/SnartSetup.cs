@@ -7,8 +7,8 @@ using System.Windows.Media;
 namespace Cicada.App;
 
 /// Snart's first-run setup, as on the Mac (SnartSetup.swift): one glass card, six steps. Welcome,
-/// hearing the call, the language pair, the AI and ElevenLabs keys, the virtual microphone, done.
-/// Each step can be skipped; settings hold the same choices later.
+/// hearing the call, the language pair, signing in (or the AI and ElevenLabs keys), the virtual
+/// microphone, done. Each step can be skipped; settings hold the same choices later.
 sealed class SnartSetup : Window
 {
     static readonly string[] Steps = ["Welcome", "Hearing", "Languages", "Keys", "Voice out", "Done"];
@@ -23,6 +23,11 @@ sealed class SnartSetup : Window
     readonly ContentControl page = new(), dots = new(), foot = new();
     readonly PasswordBox aiKey = new(), elevenKey = new();
     readonly TextBox elevenVoice = new();
+    readonly SignInForm signIn;
+    /// "Use my own keys": today's keys step instead of signing in.
+    bool ownKeys;
+    /// The voice picked with own keys: a stock id, SettingsWindow.CloneChoice, or "" for none yet.
+    string elevenPick;
     string? note;
     int step;
 
@@ -41,7 +46,15 @@ sealed class SnartSetup : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Icon = AppIcon.Image;
         MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed && e.OriginalSource is not TextBox and not PasswordBox) try { DragMove(); } catch { } };
-        elevenVoice.Text = app.Settings.ElevenVoice;
+        var saved = app.Settings.ElevenVoice.Trim();
+        elevenPick = ElevenLabsClient.IsStock(saved) ? saved : saved.Length > 0 ? SettingsWindow.CloneChoice : "";
+        elevenVoice.Text = ElevenLabsClient.IsStock(saved) ? "" : saved;
+        InputMethod.SetIsInputMethodEnabled(elevenVoice, false);
+        // Someone who already brought keys sees them; everyone else is offered the keyless way first.
+        ownKeys = app.Ling.HasKey && !app.Account.SignedIn;
+        signIn = new SignInForm(app, () => { if (step == 3) Render(); });
+        app.AccountChanged += OnAccount;
+        Closed += (_, _) => app.AccountChanged -= OnAccount;
 
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 22) };
         var close = Ui.IconButton(Icons.Close, "Close (set up later in Settings)", Close, Palette.Secondary, 26, 12);
@@ -64,6 +77,11 @@ sealed class SnartSetup : Window
     }
 
     public void Go(int to) { step = Math.Clamp(to, 0, Steps.Length - 1); note = null; Render(); }
+
+    void OnAccount() { if (step == 3) Render(); }
+
+    /// The debug pipe's `show "onboarding 3 keys"`: the own-keys form instead of signing in.
+    public void ShowOwnKeys(bool on) { ownKeys = on; Render(); }
 
     void Render()
     {
@@ -129,7 +147,48 @@ sealed class SnartSetup : Window
                 Row(Icons.Keyboard, "How you talk", s.HandsFree ? "Just talk; it speaks after a short pause" : $"Hold {PushToTalk.Label} while you speak", how)));
     }
 
-    UIElement Keys()
+    UIElement Keys() => app.Account.SignedIn ? SignedIn() : ownKeys ? OwnKeys() : SignInStep();
+
+    /// The keyless way (the Mac's "Sign in"): the email, Send code, then the 6-digit code.
+    UIElement SignInStep()
+    {
+        var f = signIn;
+        var go = Secondary(f.Action, () => _ = f.Go());
+        go.IsEnabled = !f.Busy;
+        var body = Stack(10,
+            Ui.Text(f.CodeSent ? "Enter the code" : "Sign in (free 30 min a month)", 13, Palette.Ink, FontWeights.SemiBold, wrap: false),
+            Ui.Text(f.CodeSent ? "6 digits, from the email we sent." : "Your email, then the 6-digit code we send you.", 11.5, Palette.Secondary),
+            Ui.Row(8, f.CodeSent ? Field(f.Code, "6-digit code", 250) : Field(f.Email, "you@example.com", 250), go));
+        body.Margin = new Thickness(14);
+        var stack = Stack(14, Heading("Sign in", "No keys needed. Free: 30 minutes a month with six voices. Pro adds 4 hours and your own clone."), CardOf(body));
+        if (f.Note is not null) stack.Children.Add(Ui.Text(f.Note, 12, Palette.Secondary));
+        var links = new StackPanel { Orientation = Orientation.Horizontal };
+        if (f.CodeSent) links.Children.Add(SmallLink("Change email", f.Back, new Thickness(0, 0, 16, 0)));
+        links.Children.Add(SmallLink("Use my own keys", () => { ownKeys = true; Render(); }, default));
+        stack.Children.Add(links);
+        return stack;
+    }
+
+    /// Signed in: who, the minutes, and the voice they hear.
+    UIElement SignedIn()
+    {
+        var info = app.Account.Info;
+        var clone = info is { Pro: true, CloneVoiceId: { Length: > 0 } };
+        var saved = app.Settings.ElevenVoice.Trim();
+        var picked = ElevenLabsClient.IsStock(saved) ? saved : clone && saved == info!.CloneVoiceId ? SettingsWindow.CloneChoice : ElevenLabsClient.Stock[0].Id;
+        var voices = SettingsWindow.VoicePicker(picked, v => { app.SaveElevenLabs("", v == SettingsWindow.CloneChoice ? info!.CloneVoiceId! : v); Render(); }, 170, clone);
+        var stack = Stack(16, Heading("You're signed in", "Snart translates, hears and speaks for you. Nothing to paste."),
+            CardOf(
+                Row(Icons.Lock, info?.Email ?? "Signed in", info is null ? "Reading your account…" : SnartAccount.PlanLine(info), Tick()),
+                Line(),
+                Row(Icons.Wave, "Your voice", "They hear you in it, in every language", voices)));
+        stack.Children.Add(SmallLink("Sign out", () => _ = app.SignOut(), default));
+        return stack;
+    }
+
+    /// Bring your own keys, as before: the AI service's and ElevenLabs', with one of six voices
+    /// or the user's own clone (its Voice ID field only then).
+    UIElement OwnKeys()
     {
         var s = app.Settings;
         var providers = AIProvider.All.Where(p => p.Id != "custom").Select(p => (p.Id, p.Name));
@@ -141,14 +200,25 @@ sealed class SnartSetup : Window
             Ui.Spread(Ui.Text("Translation and notes", 13, Palette.Ink, FontWeights.SemiBold, wrap: false), aiSaved ? Tick() : new Border()),
             choose,
             Ui.Row(8, Field(aiKey, aiSaved ? "Saved · paste to replace" : hint, 250), Secondary("Save", SaveAi)));
+        var clone = elevenPick == SettingsWindow.CloneChoice;
+        var picker = SettingsWindow.VoicePicker(elevenPick, v => { elevenPick = v; Render(); }, 170, clone: true);
         var voice = Stack(10,
             Ui.Spread(Ui.Text("Your voice · ElevenLabs", 13, Palette.Ink, FontWeights.SemiBold, wrap: false), elevenSaved ? Tick() : new Border()),
-            Field(elevenKey, elevenSaved ? "Saved · paste to replace" : "ElevenLabs API key", 330),
-            Ui.Row(8, Field(elevenVoice, "Voice ID of your clone", 250), Secondary("Save", SaveEleven)));
+            Ui.Row(8, Field(elevenKey, app.Eleven.CanHear ? "Saved · paste to replace" : "ElevenLabs API key", 250), Secondary("Save", SaveEleven)),
+            clone ? Ui.Row(8, picker, Field(elevenVoice, "Voice ID of your clone", 206)) : picker);
         ai.Margin = voice.Margin = new Thickness(14);
         var stack = Stack(14, Heading("Your keys", "Stored only on this PC. You can add them later in Settings."), CardOf(ai, Line(), voice));
         if (note is not null) stack.Children.Add(Ui.Text(note, 12, Palette.Secondary));
+        stack.Children.Add(SmallLink("Sign in instead", () => { ownKeys = false; note = null; Render(); }, default));
         return stack;
+    }
+
+    static TextBlock SmallLink(string label, Action click, Thickness margin)
+    {
+        var l = Ui.LinkText(label, click, 12);
+        l.Foreground = Palette.Secondary;
+        l.Margin = margin;
+        return l;
     }
 
     void SaveAi()
@@ -165,9 +235,16 @@ sealed class SnartSetup : Window
 
     void SaveEleven()
     {
-        if (elevenVoice.Text.Trim().Length == 0 || (!app.Eleven.CanHear && elevenKey.Password.Trim().Length == 0)) return;
-        app.SaveElevenLabs(elevenKey.Password, elevenVoice.Text);
+        var voice = elevenPick == SettingsWindow.CloneChoice ? elevenVoice.Text.Trim() : elevenPick;
+        if (voice.Length == 0 || (!app.Eleven.CanHear && elevenKey.Password.Trim().Length == 0))
+        {
+            note = !app.Eleven.CanHear && elevenKey.Password.Trim().Length == 0 ? "Paste your ElevenLabs key first." : "Pick a voice first.";
+            Render();
+            return;
+        }
+        app.SaveElevenLabs(elevenKey.Password, voice);
         elevenKey.Clear();
+        note = null;
         Render();
     }
 
@@ -262,6 +339,8 @@ sealed class SnartSetup : Window
 
     static FrameworkElement Field(Control box, string hint, double width)
     {
+        // The same box comes back on every render: out of its old frame first.
+        if (box.Parent is Decorator old) old.Child = null;
         var f = Ui.Field(box);
         f.Width = width; f.Height = 34;
         var placeholder = Ui.Text(hint, 12, Palette.Tertiary, wrap: false);

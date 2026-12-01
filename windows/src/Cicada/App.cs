@@ -47,7 +47,7 @@ static class Program
 
 /// Wires the engines to the windows, as AppModel does on the Mac. Engine events arrive on worker
 /// threads; everything here that touches UI runs on the dispatcher.
-sealed class Controller
+sealed partial class Controller
 {
     readonly Application application;
     public readonly AppSettings Settings = AppSettings.Load();
@@ -132,13 +132,16 @@ sealed class Controller
         // Snart is English only.
         Strings.Load(Bundled.Strings, "en");
         Key = new AIKey(new DpapiProtector(), service: () => Settings.AiProvider);
-        Ling = new LingClient(Key, config: Settings.AIConfig) { ProxyHint = () => ProxyProbe.Hint(WinProxy.SystemOn) };
+        // Snart's sign-in mode (SignIn.cs): signed in, the server stands in for every key.
+        Account = new SnartAccount(Key, () => Settings.AccountServer, MachineGuid);
+        beats = new MeetingBeats(Account);
+        Ling = new LingClient(Key, config: Settings.AIConfig) { ProxyHint = () => ProxyProbe.Hint(WinProxy.SystemOn), Account = Account };
         Ling.Changed += Changed;
         SpeakerLabels.Voices = Settings.SpeakerVoices;
         Notes = new NotesEngine(Ling, Store);
         // Snart: ElevenLabs hears every stretch and speaks in the user's clone; the pair pins
         // what the other side speaks.
-        Eleven = new ElevenLabsClient(() => Key.Read(ElevenLabsClient.Service), () => Settings.ElevenVoice);
+        Eleven = new ElevenLabsClient(() => Key.Read(ElevenLabsClient.Service), () => Settings.ElevenVoice) { Account = Account };
         Translator = new Translator(Ling) { GoogleOff = Settings.GoogleOff, Eleven = Eleven };
         Translator.Changed += Changed;
         Listen = new ListenEngine(Ling, Translator, Store, Notes, Settings) { Pinned = () => Settings.Theirs };
@@ -180,6 +183,7 @@ sealed class Controller
         Notes.FinalDone += id => Dispatch.BeginInvoke(() => FolderExport.Settled(id));
         Updates = new UpdateChecker(Settings.UpdateLastChecked, at => Dispatch.BeginInvoke(() => { Settings.UpdateLastChecked = at; Settings.Save(); })) { Current = Version };
         Updates.Changed += UpdatesChanged;
+        WireAccount();
     }
 
     public void Launch()
@@ -214,7 +218,7 @@ sealed class Controller
         // Snart: never asks Cicada's GitHub for updates (a test feed in a dev build still can).
         if (Paths.Dev && Environment.GetEnvironmentVariable("CICADA_UPDATE_FEED") is { Length: > 0 }) { checksUpdates = true; Updates.Start(); }
         var watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        watch.Tick += (_, _) => { _ = WatchEnd(); UpdateHandsFree(); };
+        watch.Tick += (_, _) => { _ = WatchEnd(); UpdateHandsFree(); EndIdleMeeting(); };
         watch.Start();
         if (AutoStart.Enabled) AutoStart.Refresh();
         // The Mac shows its main window when opened by hand; a Windows user who double-clicks the
@@ -662,6 +666,7 @@ sealed class Controller
     {
         if (Listen.Listening) return;
         if (!Ling.HasKey) { ShowOnboarding(0); return; }
+        if (Account.SignedIn && Account.OutOfMinutes) { _ = StartAfterRefresh(source); return; }
         Watch(source);
         AutoEnded = false;
         Ending = null;
@@ -669,6 +674,7 @@ sealed class Controller
         endWatch = new MeetingEndWatch(EndConfig(), DateTimeOffset.Now);
         Listen.Start(source, room: source is GatedSource);
         if (Settings.HearsBoth && source is SystemAudioTap) StartRoomSide();
+        MeetingStarted();
         ShowNotes();
     }
 
@@ -686,6 +692,7 @@ sealed class Controller
     async Task Stopping(DateTimeOffset? endedAt, bool auto)
     {
         var id = Listen.SessionId;
+        MeetingStopped();
         endWatch = null;
         Ending = null;
         ConfirmingEnd = false;
@@ -1160,7 +1167,7 @@ sealed class Controller
     SnartSetup? setup;
 
     /// Snart's setup card (SnartSetup), as on the Mac; `step` 1-based like the Mac's.
-    public void ShowOnboarding(int? step = null)
+    public void ShowOnboarding(int? step = null, bool? ownKeys = null)
     {
         if (setup is null)
         {
@@ -1168,6 +1175,7 @@ sealed class Controller
             setup.Closed += (_, _) => { setup = null; Changed(); };
         }
         if (step is { } n) setup.Go(n - 1);
+        if (ownKeys is { } own) setup.ShowOwnKeys(own);
         setup.Show();
         setup.Activate();
     }
@@ -1488,6 +1496,7 @@ sealed class Controller
     {
         if (Listen.Listening) await StopListening();
         else await stopping;
+        await EndMeetingForQuit();
         Store.Flush();
         hotkey?.Dispose();
         talk?.Dispose();
@@ -1642,7 +1651,14 @@ static class DebugServer
                 else if (arg.StartsWith("settings")) { app.ShowSettings(); if (arg.Length > 9) app.SettingsPage(arg[9..]); }
                 else if (arg == "flyout") app.ShowFlyout();
                 else if (arg == "menu") app.ShowMenu();
-                else if (arg.StartsWith("onboarding")) app.ShowOnboarding(int.TryParse(arg[10..].Trim(), out var n) ? n : null);
+                // `own voice [<wav>]`: Create your voice, a WAV standing in for the microphone.
+                else if (arg.StartsWith("own voice")) { var wav = arg[9..].Trim(); app.Dispatcher().BeginInvoke(() => OwnVoiceWindow.Open(app, wav.Length > 0 ? File.ReadAllBytes(wav) : null)); }
+                else if (arg.StartsWith("onboarding"))
+                {
+                    // `onboarding 4 keys`: the keys step with the own-keys form instead of signing in.
+                    var bits = arg[10..].Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    app.ShowOnboarding(bits.Length > 0 && int.TryParse(bits[0], out var n) ? n : null, bits.Contains("keys") ? true : bits.Contains("signin") ? false : null);
+                }
                 else app.ShowNotes();
                 break;
             case "hide": if (arg == "notes") app.HideNotes(); break;

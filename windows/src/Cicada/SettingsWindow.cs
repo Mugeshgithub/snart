@@ -32,6 +32,14 @@ sealed partial class SettingsWindow : Window
     HashSet<string>? open;
     /// A pasted key that belongs elsewhere: what it is, and (another service's key) where it fits.
     (string Text, string? Service, string Key)? keyHint;
+    // The ElevenLabs card: the key and a clone's id as typed, and the voice picked (a stock id,
+    // CloneChoice, or "" for none yet), kept across re-renders until Save. Null: from the setting.
+    readonly PasswordBox elevenKeyBox = new();
+    readonly TextBox elevenVoiceBox = new();
+    string? elevenPick;
+    // Sign in (AI Service, signed out): folded until "Sign in" is pressed.
+    readonly SignInForm signIn;
+    bool signInOpen;
 
     public SettingsWindow(Controller app)
     {
@@ -57,9 +65,16 @@ sealed partial class SettingsWindow : Window
         grid.Children.Add(side); grid.Children.Add(scroll);
         Content = Ui.Frameless(this, grid);
         scroll.ScrollChanged += (_, e) => { if (e.ViewportWidthChange != 0 && scroll.Content is FrameworkElement p) p.Width = PageWidth(); };
+        System.Windows.Automation.AutomationProperties.SetName(elevenKeyBox, "ElevenLabs API key");
+        System.Windows.Automation.AutomationProperties.SetName(elevenVoiceBox, "Voice ID of your clone");
+        // A voice id needs no IME; the box moves to a new frame on every render.
+        System.Windows.Input.InputMethod.SetIsInputMethodEnabled(elevenVoiceBox, false);
+        signIn = new SignInForm(app, Render);
         app.Ling.Changed += OnLingChanged;
         app.OwnVoice.Changed += OnLingChanged;
-        Closed += (_, _) => { app.Ling.Changed -= OnLingChanged; app.OwnVoice.Changed -= OnLingChanged; };
+        app.AccountChanged += Render;
+        Closed += (_, _) => { app.Ling.Changed -= OnLingChanged; app.OwnVoice.Changed -= OnLingChanged; app.AccountChanged -= Render; };
+        app.RefreshAccount();
         // While a talk key is being chosen no key reaches any app: leaving the window ends it.
         Deactivated += (_, _) => StopChoosingKey();
         Closed += (_, _) => { if (choosingKey) app.StopChoosingTalkKey(); };
@@ -251,7 +266,7 @@ sealed partial class SettingsWindow : Window
         }
         if (id == "speak") h = Ui.Spread(h, Ui.Switch(app.Settings.Speak, v => { app.Settings.Speak = v; Save(); }, "Speak into the call"));
         // The service menu in the page's header, Ling first and recommended.
-        if (id == "ai") h = Ui.Spread(h, Ui.Choice(AIProvider.All.Select(p => (p.Id, p.Id == "ling" ? "Ling" + L("（推荐）") : L(p.Name))), app.Settings.AiProvider,
+        if (id == "ai" && !app.Account.SignedIn) h = Ui.Spread(h, Ui.Choice(AIProvider.All.Select(p => (p.Id, p.Id == "ling" ? "Ling" + L("（推荐）") : L(p.Name))), app.Settings.AiProvider,
             v => { editingKey = false; editingNotesKey = false; notesKeyBox.Clear(); typing = null; keyHint = null; customFields.Clear(); open = null; app.SetAIProvider(v); }, 220));
         h.Margin = new Thickness(0, 0, 0, 20);
         sections[id] = h;
@@ -308,28 +323,173 @@ sealed partial class SettingsWindow : Window
         return Group(cards.ToArray());
     }
 
-    /// Snart: the user's ElevenLabs clone speaks every translation, and Scribe hears the meeting.
+    /// "Your own clone" in the voice menu: the Voice ID field shows.
+    public const string CloneChoice = "clone";
+
+    /// The six stock voices, and "Your own clone" when it can be used (ElevenLabs.swift › stock).
+    /// Nothing picked yet reads "Choose a voice".
+    internal static Button VoicePicker(string picked, Action<string> changed, double width, bool clone)
+    {
+        var options = ElevenLabsClient.Stock.Select(v => (v.Id, v.Name)).ToList();
+        if (clone) options.Add((CloneChoice, "Your own clone"));
+        var b = Ui.Choice(options, picked, changed, width);
+        if (!options.Any(o => o.Item1 == picked) && b.Content is DockPanel d && d.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+        {
+            label.Text = "Choose a voice";
+            label.Foreground = Palette.Secondary;
+        }
+        System.Windows.Automation.AutomationProperties.SetName(b, "Voice");
+        return b;
+    }
+
+    /// A field kept across re-renders, in a new frame each time.
+    static Border Reframe(Control box)
+    {
+        if (box.Parent is Decorator old) old.Child = null;
+        return Ui.Field(box);
+    }
+
+    static FrameworkElement Labeled(string label, FrameworkElement control)
+    {
+        var t = Ui.Text(label, 13, Palette.Secondary, wrap: false);
+        t.Width = 62; t.VerticalAlignment = VerticalAlignment.Center;
+        return Ui.Row(8, t, control);
+    }
+
+    /// Snart: the voice that speaks every translation, and (with the user's own key) Scribe hearing
+    /// the meeting. As the Mac's Voice page: the key, one of six stock voices or the user's own clone,
+    /// whose Voice ID field shows only then. Signed in: the voice alone, the server does the rest.
     FrameworkElement ElevenLabsCard()
     {
+        if (app.Account.SignedIn) return AccountVoiceCard();
         var eleven = app.Eleven;
-        var keyField = new PasswordBox();
-        var voiceField = new TextBox { Text = app.Settings.ElevenVoice };
-        var k = Ui.Field(keyField); k.Width = 200; k.Height = 34;
-        var v = Ui.Field(voiceField); v.Width = 200; v.Height = 34;
-        System.Windows.Automation.AutomationProperties.SetName(keyField, "ElevenLabs API key");
-        System.Windows.Automation.AutomationProperties.SetName(voiceField, "Voice ID of your clone");
+        var saved = app.Settings.ElevenVoice.Trim();
+        if (elevenPick is null)
+        {
+            elevenPick = ElevenLabsClient.IsStock(saved) ? saved : saved.Length > 0 ? CloneChoice : "";
+            elevenVoiceBox.Text = ElevenLabsClient.IsStock(saved) ? "" : saved;
+        }
+        var clone = elevenPick == CloneChoice;
+        var k = Reframe(elevenKeyBox); k.Width = 200; k.Height = 34;
+        var v = Reframe(elevenVoiceBox); v.Width = 200; v.Height = 34;
+        var picker = VoicePicker(elevenPick, p => { elevenPick = p; Render(); }, 200, clone: true);
         void Save()
         {
-            app.SaveElevenLabs(keyField.Password, voiceField.Text);
+            var voice = clone ? elevenVoiceBox.Text.Trim() : elevenPick;
+            if (voice.Length == 0 || (!eleven.CanHear && elevenKeyBox.Password.Trim().Length == 0)) return;
+            app.SaveElevenLabs(elevenKeyBox.Password, voice);
+            elevenKeyBox.Clear();
+            elevenPick = null;
             Render();
         }
-        var help = eleven.CanSpeak ? "Saved. They hear you in your own voice; paste a new key to replace it"
-            : eleven.CanHear ? "Add the Voice ID of your clone so they hear your voice"
-            : "Your API key (it hears the meeting) and the Voice ID of your clone";
-        return Card(null, "Your voice · ElevenLabs", help,
-            Ui.Stack(8, Ui.Row(8, Ui.Text("Key", 13, Palette.Secondary, wrap: false), k),
-                        Ui.Row(8, Ui.Text("Voice", 13, Palette.Secondary, wrap: false), v),
-                        Ui.Button(L("保存"), Save, Ui.Kind.Primary, height: 32)));
+        var name = ElevenLabsClient.StockName(saved);
+        var help = eleven.CanSpeak ? (name is not null ? $"They hear you as {name}. Paste a new key to replace it" : "They hear you in your own voice. Paste a new key to replace it")
+            : eleven.CanHear ? "Pick a voice so they hear you"
+            : "Your API key (it hears the meeting) and a voice";
+        var rows = new List<UIElement> { Labeled("Key", k), Labeled("Voice", picker) };
+        if (clone) rows.Add(Labeled("Voice ID", v));
+        var save = Ui.Button(L("保存"), Save, Ui.Kind.Primary, height: 32);
+        save.HorizontalAlignment = HorizontalAlignment.Right;
+        rows.Add(save);
+        return Card(null, "Your voice · ElevenLabs", help, Ui.Stack(8, [.. rows]));
+    }
+
+    /// Signed in: the six voices, and the user's own voice on Pro once the server has made it. Pro
+    /// can create it (or record again, or delete it); Free gets one line to upgrade, and a saved
+    /// voice from Pro days can still be deleted (the right to erase outlives the plan).
+    FrameworkElement AccountVoiceCard()
+    {
+        var info = app.Account.Info;
+        var pro = info?.Pro == true;
+        var clone = info is { Pro: true, CloneVoiceId: { Length: > 0 } };
+        var saved = app.Settings.ElevenVoice.Trim();
+        var picked = ElevenLabsClient.IsStock(saved) ? saved : clone && saved == info!.CloneVoiceId ? CloneChoice : ElevenLabsClient.Stock[0].Id;
+        var picker = VoicePicker(picked, p => { app.SaveElevenLabs("", p == CloneChoice ? info!.CloneVoiceId! : p); Render(); }, 200, clone);
+        var name = picked == CloneChoice ? null : ElevenLabsClient.StockName(picked);
+        string help;
+        FrameworkElement actions;
+        if (!pro)
+        {
+            help = $"They hear you as {name}. Your own clone comes with Pro, €12 a month.";
+            actions = Ui.LinkText("Upgrade", () => _ = app.Buy("pro"), 12);
+        }
+        else if (clone)
+        {
+            help = name is null ? "Your own voice is ready." : $"They hear you as {name}";
+            var delete = Ui.LinkText("Delete my voice", DeleteOwnVoice, 12);
+            delete.Foreground = Palette.Secondary;
+            actions = Ui.Row(14, Ui.LinkText("Record again", () => OwnVoiceWindow.Open(app), 12), delete);
+        }
+        else
+        {
+            help = "Record a minute and they hear your own voice.";
+            actions = Ui.LinkText("Create your voice", () => OwnVoiceWindow.Open(app), 12);
+        }
+        actions.HorizontalAlignment = HorizontalAlignment.Right;
+        var card = Card(null, "Your voice", help, Ui.Stack(6, picker, actions));
+        if (pro || info?.HasClone != true) return card;
+        var erase = Ui.LinkText("Delete my voice", DeleteOwnVoice, 12);
+        erase.Foreground = Palette.Secondary;
+        return Ui.Stack(0, card, Card(null, "Your saved voice is kept but not used on Free.", null, erase));
+    }
+
+    /// The Mac's DeleteVoiceView: erased at Snart and ElevenLabs, a stock voice after.
+    void DeleteOwnVoice()
+    {
+        if (!Dialogs.Confirm(this, "Delete your voice?", "This deletes your voice from Snart and ElevenLabs. You can record a new one any time.", "Delete", danger: true)) return;
+        _ = app.DeleteOwnVoice();
+    }
+
+    // MARK: Account
+
+    /// Signed in (the Mac's account card): who, the plan, the minutes left, and getting more.
+    IEnumerable<FrameworkElement> AccountCards()
+    {
+        var a = app.Account;
+        var info = a.Info;
+        var plan = info is null ? (app.Ling.Health.Failure is not null ? "Can't reach Snart right now" : "Reading your account…")
+            : info.Pro ? "Pro · 4 hours a month and your own clone" : "Free · 30 minutes a month, six voices";
+        var left = info is null ? "" : a.OutOfMinutes || info.SecondsLeft <= 0 ? "No minutes left this month" : SnartAccount.Left(info.SecondsLeft) + " left this month";
+        var buttons = new List<UIElement> { Ui.Button("Buy an hour", () => _ = app.Buy("hour"), height: 32) };
+        if (info?.Pro != true) buttons.Add(Ui.Button("Upgrade", () => _ = app.Buy("pro"), Ui.Kind.Primary, height: 32));
+        var cards = new List<FrameworkElement> { Card(null, info?.Email ?? "Signed in", plan, new Border()) };
+        if (info is not null) cards.Add(Card(null, left, null, Ui.Row(8, [.. buttons])));
+        yield return Group([.. cards]);
+        // The Mac's footer: Sign out · Sign out on all devices, and Delete my account on the right.
+        TextBlock Quiet(string label, Action act) { var t = Ui.LinkText(label, act, 12); t.Foreground = Palette.Secondary; return t; }
+        var right = Quiet("Delete my account", DeleteAccount);
+        var footer = new DockPanel { Margin = new Thickness(6, -2, 6, 0) };
+        DockPanel.SetDock(right, Dock.Right);
+        footer.Children.Add(right);
+        footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => _ = app.SignOut()), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out on all devices", () => _ = app.SignOut(all: true))));
+        yield return footer;
+        var foot = Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
+        foot.Margin = new Thickness(6, 4, 0, 0);
+        yield return foot;
+    }
+
+    void DeleteAccount()
+    {
+        if (!Dialogs.Confirm(this, "Delete your account?", "This deletes your Snart account, your voice and your subscription. It can't be undone.", "Delete", danger: true)) return;
+        _ = app.DeleteAccount();
+    }
+
+    /// Signed out: one row offering the keyless mode, which unfolds to the email and the code.
+    FrameworkElement SignInCard()
+    {
+        if (!signInOpen)
+            return Group(Card(null, "Sign in to Snart", "Free 30 min a month, no keys needed",
+                Ui.Button("Sign in", () => { signInOpen = true; Render(); Dispatcher.BeginInvoke(() => signIn.Email.Focus()); }, height: 32)));
+        var f = signIn;
+        var field = Reframe(f.CodeSent ? f.Code : f.Email); field.Width = 220; field.Height = 34;
+        var go = Ui.Button(f.Action, () => _ = f.Go(), Ui.Kind.Primary, height: 32);
+        go.IsEnabled = !f.Busy;
+        var detail = f.Note ?? (f.CodeSent ? "6 digits, from the email we sent" : "We email you a 6-digit code");
+        var other = Ui.LinkText(f.CodeSent ? "Change email" : "Not now", () => { if (f.CodeSent) f.Back(); else { signInOpen = false; Render(); } }, 12);
+        other.Foreground = Palette.Secondary;
+        other.HorizontalAlignment = HorizontalAlignment.Right;
+        other.Margin = new Thickness(0, -4, 0, 10);
+        return Group(Ui.Stack(0, Card(null, f.CodeSent ? "Enter the code" : "Your email", detail, Ui.Row(8, field, go)), other));
     }
 
     IEnumerable<FrameworkElement> SpeakCards()
@@ -517,6 +677,13 @@ sealed partial class SettingsWindow : Window
     /// what is sent where. The service menu is in the page's header.
     IEnumerable<FrameworkElement> AICards()
     {
+        // Snart: signed in, the account is the whole page; the user's own keys wait underneath.
+        if (app.Account.SignedIn)
+        {
+            foreach (var e in AccountCards()) yield return e;
+            yield break;
+        }
+        yield return SignInCard();
         var c = app.Ling.Config;
         var p = c.Provider;
         if (p.Id == "custom")

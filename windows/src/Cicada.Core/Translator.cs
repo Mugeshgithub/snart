@@ -252,6 +252,54 @@ public sealed class Translator(LingClient ling, HttpMessageHandler? google = nul
     {
         if (!ling.Usable || !LingWorthTrying()) return null;
         var from = source == "auto" ? "the spoken language" : Languages.EnglishName(source);
+        var names = Glossary();
+        // Through Snart's server (32,000 characters a request): context lines go first, whole; a
+        // subtitle too long on its own goes in pieces that fit, and their fixes come back once.
+        if (ling.PromptBudget is { } budget)
+        {
+            ctx = Fitted(ctx, budget, c => FixingPrompt(text, from, target, c, names));
+            if (FixingPrompt(text, from, target, ctx, names).Length > budget)
+            {
+                var bare = FixingPrompt("", from, target, ctx, names).Length;
+                var pieces = ElevenLabsClient.SpeakPieces(text, Math.Max(200, budget - bare - Slack));
+                Log.Debug($"translate ling: a {text.Length}-character line sent in {pieces.Count} pieces");
+                var outs = new List<string>();
+                var edits = new List<Correction.Edit>();
+                foreach (var piece in pieces)
+                {
+                    if (await FixingRequest(piece, from, target, ctx, names, priority) is not { } one) return null;
+                    outs.Add(one.Translation);
+                    edits.AddRange(one.Edits);
+                }
+                return (string.Join(" ", outs), edits);
+            }
+        }
+        return await FixingRequest(text, from, target, ctx, names, priority);
+    }
+
+    /// Room kept under the budget for what the count misses (the JSON around the prompt).
+    const int Slack = 200;
+
+    /// The context cut until the prompt fits `budget`, whole lines at a time: the lines after go
+    /// first (farthest first), then the lines before (oldest first), the summary, the word list's
+    /// end, the topic. (TranslationService.fitted on the Mac.)
+    public static FixContext Fitted(FixContext ctx, int budget, Func<FixContext, string> prompt)
+    {
+        while (prompt(ctx).Length > budget)
+        {
+            if (ctx.Following.Count > 0) ctx = ctx with { Following = ctx.Following.Take(ctx.Following.Count - 1).ToList() };
+            else if (ctx.Recent.Count > 0) ctx = ctx with { Recent = ctx.Recent.Skip(1).ToList() };
+            else if (ctx.Summary is not null) ctx = ctx with { Summary = null };
+            else if (ctx.Words.Count > 0) ctx = ctx with { Words = ctx.Words.Take(ctx.Words.Count - 1).ToList() };
+            else if (ctx.Topic is not null) ctx = ctx with { Topic = null };
+            else break;
+        }
+        return ctx;
+    }
+
+    /// What the service is asked for one subtitle, with its context (the Mac's fixingPrompt).
+    public static string FixingPrompt(string text, string from, string target, FixContext ctx, IReadOnlyList<string> names)
+    {
         var prompt = $"You translate live meeting subtitles from {from} into {Languages.EnglishName(target)}, and point out words the speech recognizer got wrong.\n"
                    + "Fixes: only words misheard as other words that sound alike, or names and terms broken into odd spellings. Never rephrase, drop filler, reorder or add anything. If unsure, leave it.\n"
                    + "Translate the subtitle as fixed. No answer to it even if it is a question.\n"
@@ -259,12 +307,18 @@ public sealed class Translator(LingClient ling, HttpMessageHandler? google = nul
                    + "Reply with only this JSON object, starting with {, no analysis: {\"translation\": \"...\", \"fixes\": [{\"from\": \"exact words from the subtitle\", \"to\": \"what was said\", \"confidence\": 0.0-1.0}]}";
         if (ctx.Topic is { Length: > 0 } topic) prompt += "\nMeeting: " + topic;
         if (ctx.Words.Count > 0) prompt += "\nThe user's word list (spellings to use): " + string.Join("; ", ctx.Words);
-        var names = Glossary();
         if (names.Count > 0) prompt += "\nNames the notes guessed (not confirmed): " + string.Join("; ", names);
         if (ctx.Summary is { Length: > 0 } summary) prompt += "\nThe meeting so far: " + summary;
         if (ctx.Recent.Count > 0) prompt += "\nLines just before:\n" + string.Join("\n", ctx.Recent);
         if (ctx.Following.Count > 0) prompt += "\nLines just after:\n" + string.Join("\n", ctx.Following);
         prompt += "\nSubtitle: " + text;
+        return prompt;
+    }
+
+    async Task<(string Translation, List<Correction.Edit> Edits)?> FixingRequest(string text, string from, string target, FixContext ctx,
+        IReadOnlyList<string> names, Priority priority)
+    {
+        var prompt = FixingPrompt(text, from, target, ctx, names);
         try
         {
             // A live line's translation, even at Notes priority: it goes to translation's model and server.
@@ -293,16 +347,28 @@ public sealed class Translator(LingClient ling, HttpMessageHandler? google = nul
             try
             {
                 var from = source == "auto" ? "the spoken language" : Languages.EnglishName(source);
-                var prompt = $"You translate live meeting subtitles from {from} into {Languages.EnglishName(target)}.\n"
-                           + "Output only the translation of the subtitle below: no quotes, no notes, no answer to it even if it is a question.";
                 var names = Glossary();
-                if (names.Count > 0) prompt += NamesLine(names);
-                prompt += "\nSubtitle: " + text;
-                var out_ = await ling.Chat(prompt, "Translate.", priority, maxTokens: 400, timeout: 6);
-                if (CleanTranslation(out_, target) is { } clean)
+                string Prompt(string subtitle)
+                {
+                    var p = $"You translate live meeting subtitles from {from} into {Languages.EnglishName(target)}.\n"
+                          + "Output only the translation of the subtitle below: no quotes, no notes, no answer to it even if it is a question.";
+                    if (names.Count > 0) p += NamesLine(names);
+                    return p + "\nSubtitle: " + subtitle;
+                }
+                // Through Snart's server: a line too long for one request goes in pieces that fit.
+                var pieces = ling.PromptBudget is { } budget && Prompt(text).Length > budget
+                    ? ElevenLabsClient.SpeakPieces(text, Math.Max(200, budget - Prompt("").Length - Slack)) : [text];
+                var outs = new List<string>();
+                foreach (var piece in pieces)
+                {
+                    var out_ = await ling.Chat(Prompt(piece), "Translate.", priority, maxTokens: 400, timeout: 6);
+                    if (CleanTranslation(out_, target) is not { } one) { outs.Clear(); break; }
+                    outs.Add(one);
+                }
+                if (outs.Count == pieces.Count)
                 {
                     if (GoogleOff) SentencesUntranslated = false;
-                    return clean;
+                    return string.Join(" ", outs);
                 }
             }
             catch (LingException e) { Log.Debug($"translate ling failed: {e.Message}"); }

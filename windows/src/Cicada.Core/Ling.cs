@@ -198,12 +198,23 @@ public sealed class LingClient
         KeyState = CurrentKey() is null ? KeyState.None : KeyState.Unchecked;
     }
 
-    public AIConfig Config => config();
+    /// Snart's sign-in mode: while signed in every call goes to Snart's server with the session
+    /// token (set by the app). Signed out, the user's own service and key as before.
+    public SnartAccount? Account { get; set; }
+    bool ViaServer => Account is { SignedIn: true };
+
+    public AIConfig Config => ViaServer ? Account!.Config : config();
+
+    /// Signed in, Snart's server takes at most 32,000 characters (and 40 messages) a request: long
+    /// prompts (the notes) keep under this, oldest lines out first. Null with the user's own keys.
+    public int? PromptBudget => ViaServer ? SnartPromptChars : null;
+    public const int SnartPromptChars = 30000;
     public AIProvider Provider => Config.Provider;
 
     /// The key for the service in use. A custom service on this computer or the local network may need none: "".
     public string? CurrentKey()
     {
+        if (Account is { Token: { } token }) return token;
         var c = Config;
         var k = key.Read();
         if (k is null && c.Provider.Id == "custom" && c.Base is { } b && AIProvider.IsNearby(b)) return "";
@@ -295,6 +306,7 @@ public sealed class LingClient
             Changed?.Invoke();
             r = new AICheck();
             if (SimulateCheck is { } sim) r = Simulated(sim);
+            else if (c.Provider.Id == "snart") await ProbeAccount(r);
             else if (c.Provider.Id == "custom" && c.Base is null) r.Fail(AICheck.StepId.Reach, AICheck.Reason.BadAddress, reached: false);
             else if (AICheck.Owner(k) is { Management: true }) r.Fail(AICheck.StepId.Key, AICheck.Reason.MgmtKey, reached: false);
             else await Probe(r, c, k, gen);
@@ -302,6 +314,14 @@ public sealed class LingClient
         }
         finally { Interlocked.Decrement(ref checking); }
         return (KeyState, (DateTime.UtcNow - started).TotalSeconds);
+    }
+
+    /// Signed in: the server answering /api/me proves every step (it translates and hears), at no cost.
+    async Task ProbeAccount(AICheck r)
+    {
+        var t = DateTime.UtcNow;
+        if (await Account!.Refresh()) { r.Pass(AICheck.StepId.Text, (DateTime.UtcNow - t).TotalSeconds); r.Pass(AICheck.StepId.Hear, null); }
+        else if (Account.SignedIn) r.Fail(AICheck.StepId.Reach, AICheck.Reason.Unreachable, reached: false);
     }
 
     async Task Probe(AICheck r, AIConfig c, string k, int gen)
@@ -435,7 +455,8 @@ public sealed class LingClient
     /// same good result again.
     void Observe(LingException? failure, double seconds, bool audio, bool notes = false)
     {
-        if (!HasKey || Volatile.Read(ref checking) > 0 || SimulateCheck is not null) return;
+        // Signed in, the account's own check and 401/402 handling say how things stand.
+        if (!HasKey || ViaServer || Volatile.Read(ref checking) > 0 || SimulateCheck is not null) return;
         if (notes)
         {
             // Notes at their own model or server: theirs alone, translation's steps (and KeyState) are untouched.
@@ -904,10 +925,25 @@ public sealed class LingClient
         try { return JsonNode.Parse(text[a..(z + 1)]) is JsonObject; } catch (JsonException) { return false; }
     }
 
+    /// Snart's server answers at most this many tokens.
+    public const int SnartMaxTokens = 2000;
+
     async Task<JsonNode> Post(Uri url, string payload, string k, double timeout, CancellationToken cancel)
     {
+        // Snart's server takes the same chat body at /api/translate and answers as OpenRouter does.
+        var server = Account is { SignedIn: true } a && a.Serves(url) ? a : null;
+        if (server is not null)
+        {
+            url = new Uri(server.Base, "api/translate");
+            // The server caps max_tokens at 2000 (and picks the model itself).
+            if (JsonNode.Parse(payload) is JsonObject o && o["max_tokens"] is JsonValue m && m.TryGetValue<int>(out var t) && t > SnartMaxTokens)
+            {
+                o["max_tokens"] = SnartMaxTokens;
+                payload = o.ToJsonString();
+            }
+        }
         // Snart: Claude through Anthropic's own Messages API, the request and answer converted.
-        var anthropic = Anthropic.Serves(url);
+        var anthropic = server is null && Anthropic.Serves(url);
         if (anthropic)
         {
             var messages = Anthropic.Messages(JsonNode.Parse(payload)!);
@@ -924,11 +960,20 @@ public sealed class LingClient
             req.Headers.Add("anthropic-version", "2023-06-01");
             if (payload.Contains("\"fallbacks\"")) req.Headers.Add("anthropic-beta", Anthropic.FallbackBeta);
         }
+        else if (server is not null) server.Authorize(req);
         else if (k.Length > 0) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", k);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         cts.CancelAfter(TimeSpan.FromSeconds(timeout));
         HttpResponseMessage res;
-        try { res = await http.SendAsync(req, cts.Token); }
+        // Through the server: a meeting checked in for (409 no_meeting) or a moment's wait (429
+        // slow_down), then once more; each try is a fresh request.
+        HttpRequestMessage Again()
+        {
+            var r = new HttpRequestMessage(HttpMethod.Post, url) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
+            server!.Authorize(r);
+            return r;
+        }
+        try { res = server is not null ? await server.SendPaid(http, Again, HttpCompletionOption.ResponseContentRead, cts.Token) : await http.SendAsync(req, cts.Token); }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested) { throw new LingException(LingException.Kind.Timeout); }
         catch (HttpRequestException e)
         {
@@ -937,6 +982,9 @@ public sealed class LingClient
         }
         using (res)
         {
+            // Through the server: 401 signs out (the user's own keys take over), 402 is minutes used up.
+            if (server is not null && server.Observe(res.StatusCode))
+                throw res.StatusCode == HttpStatusCode.Unauthorized ? new LingException(LingException.Kind.NoKey) : new LingException(LingException.Kind.Http, 402);
             switch (res.StatusCode)
             {
                 case HttpStatusCode.OK: break;
