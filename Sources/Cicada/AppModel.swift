@@ -3082,7 +3082,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             guard let self else { return }
             if self.model.liveWindow.isVisible { self.model.liveWindow.hide() } else { self.model.liveWindow.show() }
         }
-        add(model.running ? "Stop listening" : "Start listening") { [weak self] in self?.model.setRunning(!(self?.model.running ?? true)) }
+        add(model.running ? "Pause Snart" : "Start Snart") { [weak self] in self?.model.setRunning(!(self?.model.running ?? true)) }
         menu.addItem(.separator())
         add("Try a sentence…") { [weak self] in self?.model.openSettings(.voice); self?.model.speakTestShown = true }
         add("Settings…", ",") { [weak self] in self?.model.openSettings(.ai) }

@@ -170,7 +170,7 @@ struct VoiceSettings: View {
                     Text("Your own clone comes with Pro, €12 a month.")
                         .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                     Spacer()
-                    SoftButton("Upgrade", dark: true) { account.checkout(.pro) }
+                    SoftButton("Go Pro", dark: true) { account.checkout(.pro) }
                 }
             }
         }
@@ -190,7 +190,7 @@ struct VoiceSettings: View {
             Spacer()
             Button("Delete my voice") { deleteSheet = true }
                 .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
-            SoftButton("Upgrade", dark: true) { account.checkout(.pro) }
+            SoftButton("Go Pro", dark: true) { account.checkout(.pro) }
         }
     }
 

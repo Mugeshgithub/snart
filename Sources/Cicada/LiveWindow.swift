@@ -221,7 +221,7 @@ struct LiveView: View {
                     setSize(size.toggled)
                 }
                 iconButton("gearshape", help: "Settings") { model.openSettings(.ai) }
-                iconButton("xmark", help: "Hide (open it again from the menu bar)") { close() }
+                iconButton("xmark", help: "Hide. Reopen it from the menu bar.") { close() }
             }
         }
         .frame(height: 22)
@@ -279,7 +279,7 @@ struct LiveView: View {
                 Spacer(minLength: 4)
                 HStack(spacing: 0) {
                     iconButton("arrow.up.left.and.arrow.down.right", help: "Larger (⌃⌥M cycles the sizes)") { setSize(.normal) }
-                    iconButton("xmark", help: "Hide (open it again from the menu bar)") { close() }
+                    iconButton("xmark", help: "Hide. Reopen it from the menu bar.") { close() }
                 }
             }
             .frame(height: 22)
@@ -296,7 +296,7 @@ struct LiveView: View {
         .background(DropBackground(radius: 22))
     }
 
-    private var idleLine: String { running ? "Listening…" : "Not listening" }
+    private var idleLine: String { running ? "Snart is listening" : "Paused" }
 
     /// The newest translated line: Live mode's caption, else the meeting's last line, else what is heard.
     private var miniLine: String {
@@ -342,12 +342,12 @@ struct LiveView: View {
 
     private var idle: some View {
         VStack(spacing: 10) {
-            Text(verbatim: "They speak \(theirName), you read \(myName).")
+            Text(verbatim: "Ready when you are.")
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary)
             Button { model.setRunning(true) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "waveform").font(.system(size: 11, weight: .semibold))
-                    Text(verbatim: "Start listening").font(.system(size: 12, weight: .semibold))
+                    Text(verbatim: "Start").font(.system(size: 12, weight: .semibold))
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16).frame(height: 30)
@@ -369,7 +369,7 @@ struct LiveView: View {
                     // Large holds the whole meeting; Normal the latest stretch.
                     let lines = size == .large ? (session?.lines ?? []) : Array((session?.lines ?? []).suffix(80))
                     if lines.isEmpty && model.draft.src.isEmpty {
-                        Text(verbatim: "Listening…").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
+                        Text(verbatim: "Snart is listening").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                             .frame(maxWidth: .infinity, alignment: .center).padding(.top, 18)
                     }
                     ForEach(lines) { line in row(line) }
@@ -524,7 +524,7 @@ struct LiveView: View {
     private var misheardStrip: some View {
         HStack(spacing: 6) {
             Image(systemName: "questionmark.bubble").font(.system(size: 10)).foregroundStyle(Palette.warn)
-            Text(verbatim: "Didn't catch any \(myName). Speaking another language?").font(.system(size: 10.5))
+            Text(verbatim: "That didn't sound like \(myName). Switch?").font(.system(size: 10.5))
                 .foregroundStyle(Palette.ink).lineLimit(2)
             Spacer(minLength: 4)
             Menu {
@@ -594,7 +594,7 @@ struct LiveView: View {
     /// "End meeting?" in place of the talk line: keeping going is the easy, default answer.
     private var endConfirm: some View {
         HStack(spacing: 8) {
-            Text(verbatim: "End meeting? Notes are finished after.").font(.system(size: 11)).foregroundStyle(Palette.ink)
+            Text(verbatim: "End the call? Your notes will be ready in a moment.").font(.system(size: 11)).foregroundStyle(Palette.ink)
                 .lineLimit(1)
             Spacer(minLength: 4)
             Button { model.endAsked = false } label: {
@@ -607,7 +607,7 @@ struct LiveView: View {
                 model.endAsked = false
                 model.stop()
             } label: {
-                Text(verbatim: "End").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                Text(verbatim: "End call").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
                     .padding(.horizontal, 12).frame(height: 24)
                     .background(Capsule().fill(Palette.warn))
                     .contentShape(Capsule())
@@ -650,8 +650,8 @@ struct LiveView: View {
     /// listening, which is why it shows here and not only in settings).
     private var talkMode: some View {
         HStack(spacing: 1) {
-            modeButton("option", on: !settings.speakHandsFree, help: "Hold right ⌥ to talk") { settings.speakHandsFree = false }
-            modeButton("waveform", on: settings.speakHandsFree, help: "Hands-free: the mic stays open, it speaks after you pause") {
+            modeButton("option", on: !settings.speakHandsFree, help: "Hold right ⌥ and talk") { settings.speakHandsFree = false }
+            modeButton("waveform", on: settings.speakHandsFree, help: "Just talk. Snart speaks when you pause.") {
                 settings.speakHandsFree = true
             }
         }
@@ -684,17 +684,17 @@ struct LiveView: View {
         switch model.speakPhase {
         case .idle:
             if model.liveOn {
-                return model.liveMine.isEmpty ? "Live: just talk, they hear \(theirName)" : model.liveMine
+                return model.liveMine.isEmpty ? "Live: just talk, they hear you in \(theirName)" : model.liveMine
             }
             // The room mic and hands-free share your microphone: in-person mode pauses hands-free.
             if settings.speakHandsFree, settings.hearsRoom, running {
                 return "Hands-free is paused: In-person mode uses the mic. Hold right ⌥"
             }
             if settings.speakHandsFree {
-                return running ? "Hands-free: just talk, they hear \(theirName)" : "Hands-free starts when you start listening"
+                return running ? "Just talk. They hear you in \(theirName)" : "Press Start, then just talk"
             }
-            return "Hold right ⌥ to speak \(theirName)"
-        case .listening: return model.liveSource.isEmpty ? "Listening to you…" : model.liveSource
+            return "Hold right ⌥ and talk. They hear \(theirName)"
+        case .listening: return model.liveSource.isEmpty ? "Go ahead, Snart is listening" : model.liveSource
         case .translating: return "Translating…"
         case .speaking: return model.liveTranslation.isEmpty ? "Speaking \(theirName)…" : model.liveTranslation
         }

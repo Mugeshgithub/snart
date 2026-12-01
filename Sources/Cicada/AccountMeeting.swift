@@ -25,8 +25,8 @@ enum AccountNotice: Equatable {
     /// Empty: nothing to press, it goes by itself.
     var action: String {
         switch self {
-        case .outOfMinutes(.free): "Upgrade"
-        case .outOfMinutes(.pro): "Buy an hour"
+        case .outOfMinutes(.free): "Go Pro"
+        case .outOfMinutes(.pro): "Add an hour · €3"
         case .signedOut: "Sign in"
         case .busy, .elsewhere: ""
         }

@@ -68,9 +68,9 @@ struct SetupView: View {
                 }
                 Spacer()
                 if step < 5 {
-                    primary(step == 0 ? "Set up Snart" : "Continue") { withAnimation(.easeOut(duration: 0.2)) { step += 1 } }
+                    primary(step == 0 ? "Let's set it up" : "Continue") { withAnimation(.easeOut(duration: 0.2)) { step += 1 } }
                 } else {
-                    primary("Open Snart", action: finish)
+                    primary("Let's go", action: finish)
                 }
             }
         }
@@ -344,7 +344,7 @@ struct SetupView: View {
 
     private var voiceOut: some View {
         VStack(alignment: .leading, spacing: 16) {
-            heading("So they hear you", "Snart speaks into a virtual microphone, BlackHole 2ch. Your call app listens to it like a mic.")
+            heading("Let them hear you", "Pick Snart's voice (BlackHole) as your mic in Zoom, Meet or WhatsApp Web.")
             if let mic = model.virtualMic {
                 card {
                     row("checkmark.seal", "\(mic.name) is ready", "In WhatsApp, Zoom or Meet, use it as the microphone") { ok }
@@ -364,11 +364,11 @@ struct SetupView: View {
     private var done: some View {
         VStack(alignment: .leading, spacing: 16) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(Self.blue)
-            Text(verbatim: "You're set.").font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(Palette.ink)
+            Text(verbatim: "You're ready.").font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(Palette.ink)
             VStack(alignment: .leading, spacing: 10) {
-                point("1.circle", "Open Snart's bubble and press Start listening.")
-                point("2.circle", "Then start the call, with BlackHole 2ch as its microphone.")
-                point("3.circle", settings.speakHandsFree ? "Talk. They hear you after a short pause." : "Hold right ⌥ while you talk.")
+                point("1.circle", "Press Start in the bubble.")
+                point("2.circle", "Join your call.")
+                point("3.circle", settings.speakHandsFree ? "Talk. They hear you in their language." : "Hold right ⌥ and talk. They hear you in their language.")
             }
         }
     }

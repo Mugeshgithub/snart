@@ -20,7 +20,7 @@ struct AccountCard: View {
 
     private var signedOut: some View {
         VStack(spacing: 0) {
-            SettingsRow(title: "Snart account", detail: signingIn ? nil : "Sign in: free 30 min a month, no keys", divider: false) {
+            SettingsRow(title: "Snart account", detail: signingIn ? nil : "Sign in and get 30 free minutes a month", divider: false) {
                 if signingIn {
                     Button("Cancel") { signingIn = false }
                         .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
@@ -42,8 +42,8 @@ struct AccountCard: View {
         VStack(spacing: 0) {
             SettingsRow(title: account.email ?? "Signed in", detail: Self.line(plan: account.plan, minutes: account.minutesLeft)) {
                 HStack(spacing: 6) {
-                    if account.plan == .free { SoftButton("Upgrade", dark: true) { account.checkout(.pro) } }
-                    SoftButton("Buy an hour") { account.checkout(.hour) }
+                    if account.plan == .free { SoftButton("Go Pro", dark: true) { account.checkout(.pro) } }
+                    SoftButton("Add an hour · €3") { account.checkout(.hour) }
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -59,7 +59,7 @@ struct AccountCard: View {
                 HStack(spacing: 6) {
                     footerButton("Sign out") { confirmSignOut = .here }
                     Text(verbatim: "·").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
-                    footerButton("Sign out on all devices") { confirmSignOut = .everywhere }
+                    footerButton("Sign out everywhere") { confirmSignOut = .everywhere }
                     Spacer(minLength: 8)
                     footerButton("Delete my account", quiet: true) { deleteAccount = true }
                 }
@@ -103,7 +103,7 @@ struct MinutesLeftPill: View {
 
     var body: some View {
         if Self.shows(signedIn: account.signedIn, secondsLeft: account.secondsLeft), let m = account.minutesLeft {
-            Text(verbatim: "\(m) min left").font(.system(size: 10.5).monospacedDigit()).foregroundStyle(Palette.secondary)
+            Text(verbatim: "\(m) min left this month").font(.system(size: 10.5).monospacedDigit()).foregroundStyle(Palette.secondary)
                 .lineLimit(1).fixedSize()
                 .padding(.horizontal, 7).frame(height: 18)
                 .background(Capsule().fill(Color.white.opacity(0.55)))
@@ -122,7 +122,7 @@ struct SignOutView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(verbatim: everywhere ? "Sign out on all devices?" : "Sign out of Snart?").font(.system(size: 18, weight: .bold))
+            Text(verbatim: everywhere ? "Sign out everywhere?" : "Sign out of Snart?").font(.system(size: 18, weight: .bold))
             Text(verbatim: Self.detail(email: email, everywhere: everywhere))
                 .font(.system(size: 12.5)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {

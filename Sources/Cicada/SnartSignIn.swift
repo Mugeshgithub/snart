@@ -1,7 +1,7 @@
 // Copyright 2026 CognivexAI. Apache License 2.0.
 import SwiftUI
 
-/// Sign in with an email code: email, "Send code", the 6 digits, signed in. Used by setup's keys
+/// Sign in with an email code: email, "Email me a code", the 6 digits, signed in. Used by setup's keys
 /// step and the AI Service page; each draws it in its own rows.
 struct SnartSignIn: View {
     @ObservedObject var account: SnartAccount
@@ -23,11 +23,11 @@ struct SnartSignIn: View {
                     TextField("you@example.com", text: $email).textFieldStyle(.roundedBorder)
                         .textContentType(.emailAddress)
                         .onSubmit(send)
-                    button(busy ? "Sending…" : "Send code", !email.contains("@") || busy, send)
+                    button(busy ? "Sending…" : "Email me a code", !email.contains("@") || busy, send)
                 }
             } else {
                 HStack(spacing: 8) {
-                    TextField("6-digit code", text: $code).textFieldStyle(.roundedBorder)
+                    TextField("Code from your email", text: $code).textFieldStyle(.roundedBorder)
                         .font(.system(size: 13).monospacedDigit())
                         // Digits only, but never signs in by itself: a pasted code waits for "Sign in".
                         .onChange(of: code) { _, v in
@@ -44,7 +44,7 @@ struct SnartSignIn: View {
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 if sent {
-                    Button("Change email") { sent = false; code = ""; problem = nil }
+                    Button("Use another email") { sent = false; code = ""; problem = nil }
                         .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Palette.secondary)
                 }
             }
