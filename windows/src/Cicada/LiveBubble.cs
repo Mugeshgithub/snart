@@ -118,7 +118,7 @@ sealed class LiveBubble : Window
         swap.Click += (_, _) => app.SetLanguages(st.Theirs, st.Mine);
         chip.Content = swap;
         pill.Content = Pill();
-        body.Content = notes ? Notes() : Lines();
+        body.Content = app.Listen.Listening && app.ConfirmingEnd ? EndConfirm() : notes ? Notes() : Lines();
         talk.Content = TalkLine();
         end.Content = app.Listen.Listening
             ? Ui.IconButton(Icons.Stop, "End meeting", app.RequestStop, Palette.Ink, 36, 14, fill: true)
@@ -192,6 +192,17 @@ sealed class LiveBubble : Window
             stack.Children.Add(row);
         }
         return Scrolled(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Content = stack });
+    }
+
+    /// "End the call?" in the lines' place, as the Mac's endConfirm: without it the End button of a
+    /// meeting with lines did nothing to be seen. Keeping going is the first, easy answer.
+    UIElement EndConfirm()
+    {
+        var stack = Ui.Stack(10,
+            Ui.Text("End the call? Your notes will be ready in a moment.", 13, Palette.Ink),
+            Ui.Row(8, Ui.Button("Keep going", app.CancelStop, height: 30), Ui.Button("End call", () => _ = app.StopListening(), Ui.Kind.Danger, height: 30)));
+        stack.VerticalAlignment = VerticalAlignment.Bottom;
+        return stack;
     }
 
     /// Kept at the newest line as lines come in; scrolling up to read stays where it is.
