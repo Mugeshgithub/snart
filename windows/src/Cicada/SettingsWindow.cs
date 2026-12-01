@@ -461,7 +461,7 @@ sealed partial class SettingsWindow : Window
         var footer = new DockPanel { Margin = new Thickness(6, -2, 6, 0) };
         DockPanel.SetDock(right, Dock.Right);
         footer.Children.Add(right);
-        footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => _ = app.SignOut()), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out on all devices", () => _ = app.SignOut(all: true))));
+        footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => app.AskSignOut(this)), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out on all devices", () => app.AskSignOut(this, all: true))));
         yield return footer;
         var foot = Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
         foot.Margin = new Thickness(6, 4, 0, 0);

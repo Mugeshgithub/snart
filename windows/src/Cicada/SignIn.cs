@@ -79,6 +79,16 @@ sealed partial class Controller
         Changed();
     }
 
+    /// Signing out asks first, as on the Mac: it stops Snart's translation and voice here until the
+    /// next sign-in, so leaving is a decision, not a slip.
+    public void AskSignOut(System.Windows.Window owner, bool all = false)
+    {
+        var who = Account.Info?.Email is { } email ? $" as {email}" : "";
+        var detail = all ? $"Every Mac and PC signed in{who} is signed out. Your plan and minutes stay with your account."
+            : $"You're signed in{who}. Snart stops translating with your plan on this PC until you sign in again or add your own keys.";
+        if (Dialogs.Confirm(owner, all ? "Sign out on all devices?" : "Sign out of Snart?", detail, "Sign out", danger: false)) _ = SignOut(all);
+    }
+
     /// What more minutes cost now: Pro for a free account, an hour for Pro.
     public string UpgradeItem => Account.Info?.Pro == true ? "hour" : "pro";
 
