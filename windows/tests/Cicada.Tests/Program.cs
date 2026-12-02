@@ -4056,6 +4056,35 @@ static class Tests
         Check(Math.Abs(HandsFreeDetector.Rms([16384, -16384]) - 0.5f) < 1e-4, "RMS of half scale");
     }
 
+    // MARK: The bubble's head
+
+    /// The head never pushes the X off: the clock goes first, then the pill is cut, the buttons stay
+    /// 30 px. Widths are Segoe UI estimates (the app measures the real ones): the head is 334 px,
+    /// icon and pair 106, pills "9 min left" 74, "Out of minutes" 100, "under a minute left" 124
+    /// (each with its 8 px gap), clocks "45:12" 43, "1:02:34" 55, "10:02:34" 62 (with the dot).
+    public static void BubbleHeadDropsTheClockBeforeTheButtons()
+    {
+        const double W = 334, Pair = 106;
+        Equal(new BubbleHead.Fit(true, null, 30), BubbleHead.For(W, Pair, 0, 62, 4), "no pill: a 10 h clock and four 30 px buttons (290 px)");
+        Equal(new BubbleHead.Fit(false, null, 30), BubbleHead.For(W, Pair, 0, 0, 4), "not listening: no clock to show");
+        Equal(new BubbleHead.Fit(false, null, 30), BubbleHead.For(W, Pair, 74, 43, 4), "pill and a short clock (345 px): the clock goes");
+        Equal(new BubbleHead.Fit(false, null, 30), BubbleHead.For(W, Pair, 74, 55, 4), "pill and an hour's clock (357 px): the clock goes, 302 px left");
+        Equal(new BubbleHead.Fit(false, null, 30), BubbleHead.For(W, Pair, 100, 0, 4), "Out of minutes, not listening (328 px)");
+        Equal(new BubbleHead.Fit(false, 106, 30), BubbleHead.For(W, Pair, 124, 55, 4), "the widest pill is cut to 106 px, buttons kept at 30");
+        Equal(30.0, BubbleHead.For(W, Pair, 124, 62, 4).Button, "worst case: 30 px buttons");
+        Equal(26.0, BubbleHead.For(W, 240, 74, 55, 4).Button, "only when even a cut pill can't fit do the buttons shrink");
+        // Whatever the widths, what is shown fits (as long as the pair and small buttons do).
+        foreach (var pill in new[] { 0.0, 50, 74, 100, 124, 200 })
+            foreach (var clock in new[] { 0.0, 43, 55, 62, 90 })
+                foreach (var left in new[] { 80.0, 106, 140, 200, 228 })
+                {
+                    var f = BubbleHead.For(W, left, pill, clock, 4);
+                    var used = left + Math.Min(pill, f.PillMax ?? pill) + (f.ShowClock ? clock : 0) + 4 * f.Button + BubbleHead.ButtonsGap;
+                    Check(used <= W, $"fits: left {left}, pill {pill}, clock {clock} used {used}");
+                    Check(f.Button == 30 || left + pill > W - 4 * 30 - BubbleHead.ButtonsGap, "30 px whenever the pill and pair allow");
+                }
+    }
+
     // MARK: Read aloud
 
     /// The Mac's ReadAloud: lines read in turn in the language's own locale, a backlog dropped, and

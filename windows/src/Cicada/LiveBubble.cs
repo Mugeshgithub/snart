@@ -19,6 +19,13 @@ sealed class LiveBubble : Window
     readonly FrameworkElement liveDot = Ui.LiveDot(7);
     readonly ContentControl body = new(), talk = new(), chip = new(), mode = new(), end = new(), pill = new(), aloud = new();
     bool notes, renderQueued;
+    // The head row's parts BubbleHead fits into its width.
+    readonly DockPanel head = new() { Margin = new Thickness(14, 12, 10, 6), LastChildFill = false };
+    readonly StackPanel left, buttons;
+    readonly FrameworkElement clockRow;
+    /// The head's width inside the bubble (360, less the shadow's room, border and margins), until
+    /// it has been laid out.
+    const double HeadWidth = 334;
 
     static readonly SolidColorBrush Brand = new(Color.FromRgb(0x2F, 0x62, 0xE0));
     static readonly SolidColorBrush Glass = new(Color.FromArgb(0xF2, 0xFA, 0xFB, 0xFD));
@@ -50,22 +57,23 @@ sealed class LiveBubble : Window
         clock.Tick += (_, _) => Tick();
         IsVisibleChanged += (_, _) => { if (IsVisible) clock.Start(); else clock.Stop(); };
 
-        var head = new DockPanel { Margin = new Thickness(14, 12, 10, 6), LastChildFill = false };
-        // Signed in and under 10 minutes: a tiny "12 min left" beside the pair (it fits the 360 px
-        // head with the clock and the four buttons, 26 px each and touching, as the Mac's are
-        // tight; nothing moves when it is absent).
-        var left = Ui.Row(8, AppIcon.Small(20), chip, pill);
-        DockPanel.SetDock(left, Dock.Left);
-        head.Children.Add(left);
-        var right = Ui.Row(2,
-            Ui.Row(6, liveDot, clockText),
-            Ui.Row(0,
-                aloud,
-                Ui.IconButton(Icons.Notes, "Notes", () => { notes = !notes; Render(); }, Palette.Secondary, 26, 15),
-                Ui.IconButton(Icons.Gear, "Settings", app.ShowSettings, Palette.Secondary, 26, 15),
-                Ui.IconButton(Icons.Close, "Hide. Reopen it from the tray.", Hide, Palette.Secondary, 26, 14)));
+        // Signed in and under 10 minutes: a tiny "12 min left" beside the pair. The 360 px head
+        // can't always hold it with an hour's clock and the four buttons: FitHead drops the clock
+        // first, as the Mac does; nothing moves when the pill is absent.
+        left = Ui.Row(8, AppIcon.Small(20), chip, pill);
+        clockRow = Ui.Row(6, liveDot, clockText);
+        buttons = Ui.Row(0,
+            aloud,
+            Ui.IconButton(Icons.Notes, "Notes", () => { notes = !notes; Render(); }, Palette.Secondary, BubbleHead.ButtonSize, 15),
+            Ui.IconButton(Icons.Gear, "Settings", app.ShowSettings, Palette.Secondary, BubbleHead.ButtonSize, 15),
+            Ui.IconButton(Icons.Close, "Hide. Reopen it from the tray.", Hide, Palette.Secondary, BubbleHead.ButtonSize, 14));
+        var right = Ui.Row(BubbleHead.ButtonsGap, clockRow, buttons);
+        // The right side is docked first, so it is given its width before the left.
         DockPanel.SetDock(right, Dock.Right);
         head.Children.Add(right);
+        DockPanel.SetDock(left, Dock.Left);
+        head.Children.Add(left);
+        head.SizeChanged += (_, _) => FitHead();
 
         var foot = new DockPanel { Margin = new Thickness(12, 4, 12, 12) };
         // End the meeting while listening; start one when not (as the Mac's bubble).
@@ -105,6 +113,26 @@ sealed class LiveBubble : Window
         var s = app.Listen.SessionId is { } id ? app.Store.Get(id) : null;
         clockText.Text = app.Listen.Listening && s is not null ? Languages.Clock((DateTimeOffset.Now - s.StartedAt).TotalSeconds) : "";
         liveDot.Visibility = app.Listen.Listening ? Visibility.Visible : Visibility.Collapsed;
+        FitHead();
+    }
+
+    /// Measures the head's parts as they are now and lets BubbleHead decide: the clock shown or
+    /// not, the pill cut short or not, the buttons' size. Every second, as the clock grows.
+    void FitHead()
+    {
+        var any = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        pill.MaxWidth = double.PositiveInfinity;
+        clockRow.Visibility = Visibility.Visible;
+        left.Measure(any);
+        clockRow.Measure(any);
+        var pillWidth = pill.Content is null ? 0 : pill.DesiredSize.Width;
+        var clockWidth = app.Listen.Listening ? clockRow.DesiredSize.Width : 0;
+        var fit = BubbleHead.For(head.ActualWidth > 0 ? head.ActualWidth : HeadWidth, left.DesiredSize.Width - pillWidth, pillWidth, clockWidth, buttons.Children.Count);
+        clockRow.Visibility = fit.ShowClock ? Visibility.Visible : Visibility.Collapsed;
+        if (fit.PillMax is { } max) pill.MaxWidth = Math.Max(0, max - pill.Margin.Left);
+        // The read-aloud button sits in a ContentControl (it changes with the setting).
+        foreach (var child in buttons.Children)
+            if ((child is Button ? child : child is ContentControl { Content: Button inner } ? inner : null) is FrameworkElement b) b.Width = b.Height = fit.Button;
     }
 
     static string Short(string code) => Languages.Base(code).ToUpperInvariant();
@@ -130,7 +158,7 @@ sealed class LiveBubble : Window
         var reading = st.ReadAloud;
         aloud.Content = Ui.IconButton(reading ? Icons.Speaker : Icons.SpeakerOff,
             reading ? "Reading them aloud to you. Click to stop" : "Read them aloud to you (headphones are best)",
-            () => app.SetReadAloud(!app.Settings.ReadAloud), reading ? Brand : Palette.Secondary, 26, 15);
+            () => app.SetReadAloud(!app.Settings.ReadAloud), reading ? Brand : Palette.Secondary, BubbleHead.ButtonSize, 15);
         var hands = app.Settings.HandsFree;
         mode.Content = Ui.IconButton(hands ? Icons.Wave : Icons.Keyboard, hands ? "Just talk. Snart speaks when you pause." : $"Hold {PushToTalk.Label} and talk",
             () => app.SetHandsFree(!app.Settings.HandsFree), hands ? Brand : Palette.Secondary, 34, 15);
