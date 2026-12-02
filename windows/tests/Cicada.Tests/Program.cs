@@ -4169,6 +4169,34 @@ static class Tests
         Check(!account.SignedIn && account.Info is null && !File.Exists(Paths.KeyFile(SnartAccount.TokenName)), "and forgets the token here");
     }
 
+    /// After the checkout opens, the account is read every 5 s until the plan or minutes change,
+    /// for 5 minutes at most (the Mac's watchPayment).
+    public static async Task CheckoutWatchesTheAccountUntilStripeConfirms()
+    {
+        var reads = 0;
+        var server = new SnartServer((route, _) => route switch
+        {
+            "GET /api/me" => Answer(HttpStatusCode.OK, ++reads < 4 ? MeFree : MeFree.Replace("\"free\"", "\"pro\"")),
+            _ => Answer(HttpStatusCode.NotFound, "{}"),
+        });
+        var account = Account(server, "tok");
+        var waits = new List<TimeSpan>();
+        account.Wait = t => { waits.Add(t); return Task.CompletedTask; };
+        await account.Refresh();
+        Check(await account.WatchPayment(), "Pro showed up");
+        Equal(3, waits.Count, "stops once it changed");
+        Check(waits.All(w => w == TimeSpan.FromSeconds(5)), "every 5 s");
+        Check(account.Info!.Pro, "the account says Pro");
+
+        var never = Account(new SnartServer((route, _) => Answer(HttpStatusCode.OK, MeFree)), "tok");
+        var tries = 0;
+        never.Wait = _ => { tries++; return Task.CompletedTask; };
+        await never.Refresh();
+        Check(!await never.WatchPayment(), "nothing changed");
+        Equal(60, tries, "gives up after 5 minutes");
+        Check(!await Account(server).WatchPayment(), "signed out: nothing to watch");
+    }
+
     public static async Task SignedInRoutesTranslateHearAndSpeak()
     {
         var server = new SnartServer((route, body) => route switch

@@ -338,6 +338,26 @@ public sealed class SnartAccount
             && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" ? (url, null) : (null, SayCheckout(status, ErrorCode(body)));
     }
 
+    /// The payment happens in the browser: the account is read every 5 s for up to 5 minutes, so
+    /// Pro or the new hour shows as soon as Stripe confirms it, without reopening anything. True
+    /// once the plan changed or the minutes went up.
+    public async Task<bool> WatchPayment(CancellationToken cancel = default)
+    {
+        var before = Info;
+        try
+        {
+            for (var i = 0; i < 60 && SignedIn; i++)
+            {
+                await Wait(TimeSpan.FromSeconds(5));
+                cancel.ThrowIfCancellationRequested();
+                await Refresh(cancel);
+                if (Info is { } now && (now.Plan != before?.Plan || now.SecondsLeft > (before?.SecondsLeft ?? 0))) return true;
+            }
+        }
+        catch (OperationCanceledException) { }
+        return false;
+    }
+
     /// Shown while the checkout is on its way, so a click on Go Pro is never met with nothing.
     public const string Opening = "Opening Stripe's payment page…";
 

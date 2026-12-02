@@ -96,7 +96,11 @@ sealed partial class Controller
     /// is never met with nothing.
     public string? CheckoutNote { get; private set; }
 
-    /// Opens the server's checkout ("pro" or "hour") in the browser.
+    /// The account being watched after a checkout opened; a newer checkout replaces it.
+    CancellationTokenSource? paying;
+
+    /// Opens the server's checkout ("pro" or "hour") in the browser, then watches the account
+    /// until Stripe's confirmation shows (SnartAccount.WatchPayment).
     public async Task Buy(string item)
     {
         if (CheckoutNote == SnartAccount.Opening) return;
@@ -104,8 +108,12 @@ sealed partial class Controller
         var (url, problem) = await Account.Checkout(item);
         SetCheckoutNote(url is null ? problem : Open(url) ? null : SnartAccount.NoCheckout);
         // The bubble's pill and the notifications have no line to show it: say it here too.
-        if (CheckoutNote is { } why) Toast("Couldn't open the checkout", why);
         refreshedAt = DateTime.MinValue;
+        if (CheckoutNote is { } why) { Toast("Couldn't open the checkout", why); return; }
+        paying?.Cancel();
+        var watch = paying = new CancellationTokenSource();
+        if (await Account.WatchPayment(watch.Token)) Log.Debug("account: payment showed up");
+        if (paying == watch) paying = null;
     }
 
     void SetCheckoutNote(string? note)
