@@ -119,7 +119,7 @@ sealed partial class SettingsWindow : Window
         FrameworkElement[] about =
         [
             // The project it is built on, one click away (Apache-2.0).
-            Card(null, $"Snart {Controller.Version}", "by CognivexAI",
+            Card(null, $"Snart {Controller.Version} beta", "by CognivexAI",
                 Ui.LinkText("Built on Cicada (open source)", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/wquguru/cicada") { UseShellExecute = true })),
                 AppIcon.Small(24)),
             // New versions from Snart's own releases, as the Mac's version row.
@@ -150,7 +150,7 @@ sealed partial class SettingsWindow : Window
     /// the project it is built on.
     static FrameworkElement Badge()
     {
-        var version = new Border { Background = Palette.AccentPale, CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), Child = Ui.Text("v" + Controller.Version, 10.5, Palette.AccentText, FontWeights.SemiBold, wrap: false) };
+        var version = new Border { Background = Palette.AccentPale, CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 1, 6, 1), Child = Ui.Text($"v{Controller.Version} beta", 10.5, Palette.AccentText, FontWeights.SemiBold, wrap: false) };
         var cicada = Ui.LinkText("Built on Cicada (open source)", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/wquguru/cicada") { UseShellExecute = true }));
         cicada.FontSize = 11; cicada.Foreground = Palette.Secondary;
         if (cicada is TextBlock tb) { tb.TextWrapping = TextWrapping.Wrap; tb.MaxWidth = 130; }
