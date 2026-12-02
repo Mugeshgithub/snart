@@ -82,7 +82,7 @@ public sealed class AppSettings
     [JsonPropertyName("theirs")] public string Theirs { get; set; } = "fr";
     /// The ElevenLabs voice id of the user's clone (the key is its own sealed file).
     [JsonPropertyName("elevenVoice")] public string ElevenVoice { get; set; } = "";
-    /// Snart's server for sign-in mode; empty is api.snart.cognivexai.eu (a test server overrides it).
+    /// Snart's server for sign-in mode; empty is snart-api.cognivexai.eu (a test server overrides it).
     [JsonPropertyName("accountServer")] public string AccountServer { get; set; } = "";
     /// The last own voice Snart's server made for this account: chosen automatically, and replaced
     /// by a stock voice when the plan no longer covers it (SnartAccount.SettledVoice).

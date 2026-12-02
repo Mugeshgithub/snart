@@ -4090,9 +4090,9 @@ static class Tests
     {
         Equal("be107fb626fe43dccb71694cb37b367f3e4875b876288c748e4af5aa342e75e8", SnartAccount.DeviceHash("4c4c4544-0042-3510-8051-b4c04f4e3732"), "sha256 of snart-device:<guid>");
         Check(Regex.IsMatch(SnartAccount.DeviceHash(""), "^[0-9a-f]{64}$"), "64 lowercase hex");
-        Equal("https://api.snart.cognivexai.eu/", new SnartAccount(new AIKey(new PlainProtector())).Base.ToString(), "the default server");
+        Equal("https://snart-api.cognivexai.eu/", new SnartAccount(new AIKey(new PlainProtector())).Base.ToString(), "the default server");
         Equal("http://localhost:8787/", new SnartAccount(new AIKey(new PlainProtector()), () => "localhost:8787").Base.ToString(), "a test server from settings");
-        Equal("https://api.snart.cognivexai.eu/", new SnartAccount(new AIKey(new PlainProtector()), () => "http://evil.example").Base.ToString(), "never plain http to the internet");
+        Equal("https://snart-api.cognivexai.eu/", new SnartAccount(new AIKey(new PlainProtector()), () => "http://evil.example").Base.ToString(), "never plain http to the internet");
     }
 
     public static void StockVoicesAreTheMacsSix()

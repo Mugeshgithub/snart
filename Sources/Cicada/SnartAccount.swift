@@ -8,7 +8,7 @@ import IOKit
 /// ElevenLabs voice go through it while signed in (`AIProvider.snart`, `ElevenLabs`); signed out,
 /// the user's own keys work exactly as before.
 enum SnartServer {
-    static let defaultBase = URL(string: "https://api.snart.cognivexai.eu")!
+    static let defaultBase = URL(string: "https://snart-api.cognivexai.eu")!
 
     /// `defaults write <bundle id> snartServer <url>` points a test build at another server.
     static var base: URL {

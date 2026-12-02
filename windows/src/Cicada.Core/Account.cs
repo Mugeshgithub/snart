@@ -22,7 +22,7 @@ public sealed record AccountInfo(string Email, string Plan, int SecondsLeft, IRe
 /// nobody is signed in. Every call sends the token and this PC's device hash.
 public sealed class SnartAccount
 {
-    public const string DefaultServer = "https://api.snart.cognivexai.eu/";
+    public const string DefaultServer = "https://snart-api.cognivexai.eu/";
     public const string TokenName = "snart-session";
     /// What the server forces anyway; sent so the body reads like the app's other requests.
     public const string TranslateModel = "anthropic/claude-haiku-5.5";

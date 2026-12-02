@@ -42,7 +42,7 @@ extension KeyFiles.SnartAccountTests {
         #expect((try? JSONSerialization.jsonObject(with: end.httpBody ?? Data()) as? [String: String])?["meeting"] == id.uuidString.lowercased())
         let all = api().signOutRequest(everywhere: true)
         #expect(all.httpMethod == "DELETE")
-        #expect(all.url?.absoluteString == "https://api.snart.cognivexai.eu/api/me?all=1")
+        #expect(all.url?.absoluteString == "https://snart-api.cognivexai.eu/api/me?all=1")
         #expect(api().signOutRequest().url?.query == nil)
         let gone = api().deleteAccountRequest()
         #expect(gone.httpMethod == "DELETE")

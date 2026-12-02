@@ -49,7 +49,7 @@ final class SnartStub: URLProtocol, @unchecked Sendable {
 extension KeyFiles {
 @MainActor @Suite(.serialized) struct SnartAccountTests {
     let folder: URL
-    let base = URL(string: "https://api.snart.cognivexai.eu/api/")!
+    let base = URL(string: "https://snart-api.cognivexai.eu/api/")!
 
     init() {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("snart-key-\(UUID().uuidString)")
@@ -87,7 +87,7 @@ extension KeyFiles {
     @Test func everyRequestCarriesTheTokenAndDevice() {
         let r = api().meRequest()
         #expect(r.httpMethod == "GET")
-        #expect(r.url?.absoluteString == "https://api.snart.cognivexai.eu/api/me")
+        #expect(r.url?.absoluteString == "https://snart-api.cognivexai.eu/api/me")
         #expect(r.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
         #expect(r.value(forHTTPHeaderField: "X-Snart-Device") == SnartDevice.hash(platformUUID: "TEST-UUID"))
         // Signing in starts without a token.
