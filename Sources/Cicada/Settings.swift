@@ -59,6 +59,10 @@ final class AppSettings: ObservableObject {
     @Published var speakHandsFree: Bool {
         didSet { save() }
     }
+    /// Their side read aloud to you in your language with the Mac's voice (`ReadAloud`). Off by default.
+    @Published var readAloud: Bool {
+        didSet { save() }
+    }
     /// Locale of the language I speak.
     @Published var speakFrom: String {
         didSet { save() }
@@ -315,6 +319,7 @@ final class AppSettings: ObservableObject {
         speakFrom = defaults.string(forKey: "speakFrom")
             ?? speakLocale(forLanguage: Cicada.myLanguage(systemLanguages: Locale.preferredLanguages))
         speakHandsFree = defaults.bool(forKey: "speakHandsFree")
+        readAloud = defaults.bool(forKey: "readAloud")
         liveMode = defaults.bool(forKey: "liveMode")
         handsFreePause = [0.8, 1.6, 2.5].contains(defaults.double(forKey: "handsFreePause")) ? defaults.double(forKey: "handsFreePause") : 1.6
         keepLineAlive = defaults.object(forKey: "keepLineAlive") as? Bool ?? true
@@ -384,6 +389,7 @@ final class AppSettings: ObservableObject {
         defaults.set(speakConfirmed, forKey: "speakConfirmed")
         defaults.set(speakFrom, forKey: "speakFrom")
         defaults.set(speakHandsFree, forKey: "speakHandsFree")
+        defaults.set(readAloud, forKey: "readAloud")
         defaults.set(liveMode, forKey: "liveMode")
         defaults.set(handsFreePause, forKey: "handsFreePause")
         defaults.set(keepLineAlive, forKey: "keepLineAlive")

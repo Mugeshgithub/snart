@@ -29,6 +29,9 @@ final class AppModel: ObservableObject {
     /// The one echo-cancelling mic unit, shared by the talk key and 电脑和会议室's room.
     let voiceMic = VoiceMic()
     lazy var speak = SpeakEngine(settings: settings, voiceMic: voiceMic)
+    /// Their side read aloud to you (`settings.readAloud`), and which of their lines were read.
+    let readAloud = ReadAloud()
+    private var readAloudDone = Set<Int>()
     /// 电脑和会议室: the microphone side, its own engine (language, pauses, model), as Feishu keeps the
     /// online and the room streams apart instead of mixing them into one track.
     lazy var roomListen = ListenEngine(settings: settings, role: .room)
@@ -341,7 +344,14 @@ final class AppModel: ObservableObject {
         speakerMemorySetting = settings.$speakerMemory.sink { [weak self] on in
             self?.speakers.profiles = on ? self?.profiles : nil
         }
-        listen.onTranslated = { [weak self] segID, text in self?.translated(segID, text) }
+        listen.onTranslated = { [weak self] segID, text in
+            self?.translated(segID, text)
+            self?.readTheirs(segID, text)
+        }
+        // While it reads, the hands-free mic hears the Mac's speakers, not you: kept deaf until just after.
+        readAloud.onSpeaking = { [weak self] on in
+            self?.speak.deafUntil = on ? .distantFuture : Date().addingTimeInterval(0.4)
+        }
         roomListen.onTranslated = { [weak self] segID, text in self?.translated(segID, text) }
         listen.onRefined = { [weak self] segID, text in self?.refined(segID, text) }
         roomListen.onRefined = { [weak self] segID, text in self?.refined(segID, text) }
@@ -878,6 +888,7 @@ final class AppModel: ObservableObject {
     /// `endedAt`: when a meeting that ends by itself really ended (see `autoEnd`).
     func stop(endedAt: Date? = nil) {
         account.listeningStopped()
+        readAloud.stop()
         autoEnded = false
         endWatch = nil
         setEnding(nil)
@@ -1838,6 +1849,13 @@ final class AppModel: ObservableObject {
         guard session == store.liveID, let seg = lineForSegment.first(where: { $0.value == line.id })?.key else { return }
         let engine = line.via == "room" && roomListen.isRunning ? roomListen : listen
         engine.showFixed(seg, text: line.shown)
+    }
+
+    /// Read aloud: each of their lines once, in your language, while listening to the call.
+    private func readTheirs(_ segID: Int, _ text: String) {
+        guard settings.readAloud, listen.isRunning, readAloudDone.insert(segID).inserted else { return }
+        if readAloudDone.count > 500 { readAloudDone.removeAll() }
+        readAloud.read(text, language: myCode)
     }
 
     private func translated(_ segID: Int, _ text: String) {

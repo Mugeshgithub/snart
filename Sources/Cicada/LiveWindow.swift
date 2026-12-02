@@ -211,6 +211,13 @@ struct LiveView: View {
             }
             // Tight: five icons fit beside the pair and the clock at the narrowest bubble (300 pt).
             HStack(spacing: 0) {
+                // Their side read aloud to you, in your language, with the Mac's voice.
+                iconButton(settings.readAloud ? "speaker.wave.2.fill" : "speaker.slash",
+                           help: settings.readAloud ? "Reading them aloud to you. Click to stop" : "Read them aloud to you (headphones are best)",
+                           tint: settings.readAloud ? Palette.accent : nil) {
+                    settings.readAloud.toggle()
+                    if !settings.readAloud { model.readAloud.stop() }
+                }
                 iconButton(showNotes ? "bubble.left.and.text.bubble.right" : "list.bullet.rectangle",
                            help: showNotes ? "Back to the conversation" : "Meeting notes") {
                     withAnimation(.easeOut(duration: 0.15)) { showNotes.toggle() }
@@ -251,9 +258,9 @@ struct LiveView: View {
         }
     }
 
-    private func iconButton(_ name: String, help: String, enabled: Bool = true, action: @escaping () -> Void) -> some View {
+    private func iconButton(_ name: String, help: String, enabled: Bool = true, tint: Color? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: name).font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
+            Image(systemName: name).font(.system(size: 10, weight: .semibold)).foregroundStyle(tint ?? Palette.secondary)
                 .frame(width: 19, height: 20).contentShape(Circle())
         }
         .buttonStyle(.plain)

@@ -237,6 +237,9 @@ final class SpeakEngine {
     private var fetchingFiller: Set<String> = []
     /// Only touched on `micQueue`.
     private nonisolated(unsafe) var detector = HandsFreeDetector()
+    /// Snart is reading their side aloud on the Mac's speakers (`ReadAloud`): the mic hears that, not
+    /// you, so nothing it picks up until a moment after is taken as a sentence of yours.
+    nonisolated(unsafe) var deafUntil = Date.distantPast
     private nonisolated(unsafe) var recent: [AVAudioPCMBuffer] = []
     private nonisolated(unsafe) var recentSeconds = 0.0
     private nonisolated(unsafe) var segment: [AVAudioPCMBuffer]?
@@ -321,6 +324,12 @@ final class SpeakEngine {
         guard n > 0, let d = buf.floatChannelData?[0] else { return }
         let seconds = Double(n) / buf.format.sampleRate
         dump?.write(Data(bytes: d, count: n * 4))
+        // Read aloud is playing: what the mic hears is Snart, not you.
+        if !feeding, Date() < deafUntil {
+            segment = nil
+            detector.reset()
+            return
+        }
         // Live mode hears you itself, phrase by phrase: the sentence detector below stays out of it.
         if let liveMic, !feeding {
             liveMic(Array(UnsafeBufferPointer(start: d, count: n)))
