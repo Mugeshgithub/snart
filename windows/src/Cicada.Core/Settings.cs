@@ -71,6 +71,8 @@ public sealed class AppSettings
     [JsonPropertyName("speak")] public bool Speak { get; set; }
     /// Snart's hands-free: no key, a sentence goes when you pause (HandsFreeDetector).
     [JsonPropertyName("speakHandsFree")] public bool HandsFree { get; set; }
+    /// Their side read aloud to you in your language with Windows' voice (ReadAloud). Off by default.
+    [JsonPropertyName("readAloud")] public bool ReadAloud { get; set; }
     /// The talk key, a TalkKey name ("rcontrol", "f13"…): not every keyboard has right Ctrl.
     [JsonPropertyName("talkKey")] public string TalkKey { get; set; } = Cicada.TalkKey.Default;
     /// 我说的语言: "system" or a source code.

@@ -10,11 +10,16 @@ namespace Cicada.App;
 /// Windows' own voice (OneCore), for when Ming's can't speak: always there, no key needed.
 sealed class WindowsVoice : ISystemVoice
 {
-    public async Task<(byte[] pcm, int rate)?> Speak(string text, string language)
+    public Task<(byte[] pcm, int rate)?> Speak(string text, string language) => Speak(text, language, 1);
+
+    /// `language` may be a locale ("fr-FR"): a voice of exactly that one comes first. `speed` is
+    /// Windows' SpeakingRate (1 is normal).
+    public async Task<(byte[] pcm, int rate)?> Speak(string text, string language, double speed)
     {
         try
         {
             using var synth = new Windows.Media.SpeechSynthesis.SpeechSynthesizer();
+            synth.Options.SpeakingRate = speed;
             var head = VoiceCatalog.Key(language);
             var voice = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices
                 .Where(v => v.Language.StartsWith(language, StringComparison.OrdinalIgnoreCase) || v.Language.StartsWith(head, StringComparison.OrdinalIgnoreCase))

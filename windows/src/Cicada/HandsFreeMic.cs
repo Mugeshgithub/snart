@@ -10,6 +10,9 @@ sealed class HandsFreeMic
     readonly HandsFreeDetector detector = new();
     readonly Action began;
     readonly Action<short[], bool> send;
+    /// Snart is reading their side aloud on the speakers (ReadAloud.Deaf): the mic hears that, not
+    /// you, so nothing it picks up until a moment after is taken as a sentence of yours.
+    readonly Func<bool> deaf;
     readonly Thread thread;
     volatile bool running = true;
     /// Audio from before the detector is sure: the onset and the first syllable's rise.
@@ -18,10 +21,11 @@ sealed class HandsFreeMic
 
     public string? Error => mic.Error;
 
-    public HandsFreeMic(string micId, string? reference, Action began, Action<short[], bool> send)
+    public HandsFreeMic(string micId, string? reference, Action began, Action<short[], bool> send, Func<bool>? deaf = null)
     {
         this.began = began;
         this.send = send;
+        this.deaf = deaf ?? (() => false);
         mic = new EchoMic(micId, reference);
         mic.Start();
         thread = new Thread(Run) { IsBackground = true, Name = "HandsFree" };
@@ -46,6 +50,16 @@ sealed class HandsFreeMic
         {
             Thread.Sleep(50);
             carry.AddRange(mic.Take());
+            if (deaf())
+            {
+                // A sentence begun before the reading started is dropped; an empty send cancels it.
+                if (sentence is not null) send([], mic.EchoCancelled);
+                sentence = null;
+                recent.Clear();
+                carry.Clear();
+                detector.Reset();
+                continue;
+            }
             var at = 0;
             for (; at + Block <= carry.Count; at += Block)
             {

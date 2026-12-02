@@ -100,6 +100,9 @@ public sealed class ListenEngine
     }
     public double Level { get; private set; }
     public event Action? Changed;
+    /// A segment's translation into the target, once per segment (its index), as the Mac's
+    /// onTranslated: read aloud hangs on it. Not for a line already in the target language.
+    public event Action<int, string>? Translated;
 
     public ListenEngine(LingClient ling, Translator translator, SessionStore store, NotesEngine notes, AppSettings settings)
     {
@@ -475,6 +478,11 @@ public sealed class ListenEngine
             lastEnd = seg.Start + seg.Seconds;
         }
         if (joined) store.Replace(id, line.Copy()); else store.Append(id, line.Copy());
+        var foreign = heard.Lang != target;
+        if (foreign && heard.Translation is { Length: > 0 } said) Translated?.Invoke(seg.Index, said);
+        // Untranslated by Ming: the text translation below is the segment's first. A joined one's
+        // covers the whole line, part of it said already, so it isn't handed on.
+        var untranslated = foreign && heard.Translation is not { Length: > 0 } && !joined;
         // 改正听错的词: the word list's confirmed heard forms, without asking anyone.
         Fixes?.ApplyKnown(id, line.Id);
 
@@ -511,6 +519,7 @@ public sealed class ListenEngine
                     copy = line.Copy();
                 }
                 store.Replace(id, copy);
+                if (untranslated) Translated?.Invoke(seg.Index, dst);
                 Changed?.Invoke();
             });
         }

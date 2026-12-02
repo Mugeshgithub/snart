@@ -17,7 +17,7 @@ sealed class LiveBubble : Window
     readonly TextBlock clockText = Ui.Text("", 12, Palette.Secondary, wrap: false);
     /// The red dot only while a meeting is being heard.
     readonly FrameworkElement liveDot = Ui.LiveDot(7);
-    readonly ContentControl body = new(), talk = new(), chip = new(), mode = new(), end = new(), pill = new();
+    readonly ContentControl body = new(), talk = new(), chip = new(), mode = new(), end = new(), pill = new(), aloud = new();
     bool notes, renderQueued;
 
     static readonly SolidColorBrush Brand = new(Color.FromRgb(0x2F, 0x62, 0xE0));
@@ -52,15 +52,18 @@ sealed class LiveBubble : Window
 
         var head = new DockPanel { Margin = new Thickness(14, 12, 10, 6), LastChildFill = false };
         // Signed in and under 10 minutes: a tiny "12 min left" beside the pair (it fits the 360 px
-        // head with the clock and three buttons; nothing moves when it is absent).
+        // head with the clock and the four buttons, 26 px each and touching, as the Mac's are
+        // tight; nothing moves when it is absent).
         var left = Ui.Row(8, AppIcon.Small(20), chip, pill);
         DockPanel.SetDock(left, Dock.Left);
         head.Children.Add(left);
         var right = Ui.Row(2,
             Ui.Row(6, liveDot, clockText),
-            Ui.IconButton(Icons.Notes, "Notes", () => { notes = !notes; Render(); }, Palette.Secondary, 30, 15),
-            Ui.IconButton(Icons.Gear, "Settings", app.ShowSettings, Palette.Secondary, 30, 15),
-            Ui.IconButton(Icons.Close, "Hide. Reopen it from the tray.", Hide, Palette.Secondary, 30, 14));
+            Ui.Row(0,
+                aloud,
+                Ui.IconButton(Icons.Notes, "Notes", () => { notes = !notes; Render(); }, Palette.Secondary, 26, 15),
+                Ui.IconButton(Icons.Gear, "Settings", app.ShowSettings, Palette.Secondary, 26, 15),
+                Ui.IconButton(Icons.Close, "Hide. Reopen it from the tray.", Hide, Palette.Secondary, 26, 14)));
         DockPanel.SetDock(right, Dock.Right);
         head.Children.Add(right);
 
@@ -123,6 +126,11 @@ sealed class LiveBubble : Window
         end.Content = app.Listen.Listening
             ? Ui.IconButton(Icons.Stop, "End call", app.RequestStop, Palette.Ink, 36, 14, fill: true)
             : Ui.IconButton(Icons.Play, "Start", () => _ = app.ToggleListening(), Brand, 36, 15, fill: true);
+        // Their side read aloud to you, in your language, with Windows' voice.
+        var reading = st.ReadAloud;
+        aloud.Content = Ui.IconButton(reading ? Icons.Speaker : Icons.SpeakerOff,
+            reading ? "Reading them aloud to you. Click to stop" : "Read them aloud to you (headphones are best)",
+            () => app.SetReadAloud(!app.Settings.ReadAloud), reading ? Brand : Palette.Secondary, 26, 15);
         var hands = app.Settings.HandsFree;
         mode.Content = Ui.IconButton(hands ? Icons.Wave : Icons.Keyboard, hands ? "Just talk. Snart speaks when you pause." : $"Hold {PushToTalk.Label} and talk",
             () => app.SetHandsFree(!app.Settings.HandsFree), hands ? Brand : Palette.Secondary, 34, 15);

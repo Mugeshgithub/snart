@@ -4056,6 +4056,61 @@ static class Tests
         Check(Math.Abs(HandsFreeDetector.Rms([16384, -16384]) - 0.5f) < 1e-4, "RMS of half scale");
     }
 
+    // MARK: Read aloud
+
+    /// The Mac's ReadAloud: lines read in turn in the language's own locale, a backlog dropped, and
+    /// the mic deaf while reading and 0.4 s after.
+    public static async Task ReadAloudKeepsUpAndKeepsTheMicDeaf()
+    {
+        Equal("fr-FR", ReadAloud.Locale("fr"), "French: France's voice first");
+        Equal("ta-IN", ReadAloud.Locale("ta"), "Tamil");
+        Equal("vi-VN", ReadAloud.Locale("vi-VN"), "a locale stays");
+        Equal("en-US", ReadAloud.Locale("en"), "English");
+
+        var said = new List<(string Text, string Locale, bool Cancelled)>();
+        var lines = new List<TaskCompletionSource>();
+        var cancelled = new List<CancellationToken>();
+        var read = new ReadAloud((text, locale, cancel) =>
+        {
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            cancel.Register(() => done.TrySetResult());
+            lock (said) { said.Add((text, locale, false)); lines.Add(done); cancelled.Add(cancel); }
+            return done.Task;
+        });
+        var now = new DateTime(2026, 12, 2, 10, 0, 0, DateTimeKind.Utc);
+        read.Now = () => now;
+        Check(!read.Deaf, "quiet to start");
+        read.Read("  ", "en");
+        Check(!read.Deaf, "nothing to read");
+
+        async Task Until(Func<bool> ok) { for (var i = 0; i < 200 && !ok(); i++) await Task.Delay(5); Check(ok(), "in time"); }
+        int Count() { lock (said) return said.Count; }
+
+        read.Read(" Hello there. ", "en");
+        await Until(() => Count() == 1);
+        Equal(("Hello there.", "en-US"), (said[0].Text, said[0].Locale), "trimmed, in your locale");
+        Check(read.Deaf, "deaf while reading");
+        read.Read("Second.", "en");
+        lines[0].TrySetResult();
+        await Until(() => Count() == 2);
+        Equal("Second.", said[1].Text, "the next in turn");
+
+        // Two behind (one reading, one waiting): the backlog goes and the newest is read.
+        read.Read("Third.", "en");
+        read.Read("Fourth.", "en");
+        await Until(() => Count() == 3);
+        Check(cancelled[1].IsCancellationRequested, "the line being read stopped");
+        Equal("Fourth.", said[2].Text, "the newest read, the waiting one dropped");
+
+        read.Stop();
+        await read.Running;
+        Check(cancelled[2].IsCancellationRequested, "stop stops the line");
+        Check(read.Deaf, "still deaf just after");
+        now += TimeSpan.FromSeconds(0.5);
+        Check(!read.Deaf, "hears again 0.4 s after");
+        Equal(3, Count(), "nothing more read");
+    }
+
     // MARK: Snart sign-in
 
     /// Snart's server: records each request (method, path, token, device, body) and answers by route.

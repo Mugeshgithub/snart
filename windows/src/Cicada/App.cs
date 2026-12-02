@@ -61,6 +61,9 @@ sealed partial class Controller
     public readonly ListenEngine Listen;
     public readonly SpeakEngine Speak;
     public readonly WindowsVoice WindowsVoice = new();
+    /// Their side read aloud to you (Settings.ReadAloud), and which of their segments were read.
+    public readonly ReadAloud ReadAloud;
+    readonly HashSet<int> readAloudDone = [];
     public readonly UpdateChecker Updates;
     public readonly Vocabulary Vocabulary;
     public readonly LiveFixes Fixes;
@@ -166,6 +169,9 @@ sealed partial class Controller
         RoomListen = new ListenEngine(Ling, Translator, Store, Notes, Settings, roomSide: true) { Fixes = Fixes, Pinned = () => Settings.Theirs };
         RoomListen.Changed += Changed;
         Listen.Changed += Changed;
+        // Read aloud: the PC's side only (Listen), never the room mic's.
+        ReadAloud = new ReadAloud(SayAloud);
+        Listen.Translated += (seg, text) => Dispatch.BeginInvoke(() => ReadTheirs(seg, text));
         Notes.Changed += Changed;
         Store.Changed += _ => Changed();
         Store.Words += id => Dispatch.BeginInvoke(() => HeardWords(id));
@@ -695,6 +701,8 @@ sealed partial class Controller
     {
         var id = Listen.SessionId;
         MeetingStopped();
+        ReadAloud.Stop();
+        readAloudDone.Clear();
         endWatch = null;
         Ending = null;
         ConfirmingEnd = false;
@@ -938,7 +946,8 @@ sealed partial class Controller
                 {
                     if (pcm.Length < Segmenter.Rate * 3 / 10) { if (Speak.State == SpeakEngine.Phase.Recording) Speak.Cancel(); return; }
                     _ = Speak.Speak(Wav.Bytes(pcm), new DeviceSpeaker(Endpoints.Cable), aec);
-                }));
+                }),
+                deaf: () => ReadAloud.Deaf);
             if (h.Error is null) { handsFree = h; Changed(); }
         }
         else if (!want && handsFree is not null)
@@ -948,6 +957,42 @@ sealed partial class Controller
             if (Speak.State == SpeakEngine.Phase.Recording) Speak.Cancel();
             Changed();
         }
+    }
+
+    // MARK: Read aloud (Snart)
+
+    /// The bubble's speaker: their lines read aloud to you, or not. Off stops the line being read.
+    public void SetReadAloud(bool on)
+    {
+        Settings.ReadAloud = on;
+        Settings.Save();
+        if (!on) ReadAloud.Stop();
+        Log.Debug($"read aloud: {(on ? "on" : "off")}");
+        Changed();
+    }
+
+    /// Each of their lines once, in your language, while listening to the PC (会议室 alone is a
+    /// room mic: the people are there, nothing to read).
+    void ReadTheirs(int seg, string text)
+    {
+        if (!Settings.ReadAloud || !Listen.Listening || Listen.Room || !readAloudDone.Add(seg)) return;
+        if (readAloudDone.Count > 500) readAloudDone.Clear();
+        ReadAloud.Read(text, Settings.TargetCode);
+    }
+
+    /// One line in Windows' voice for the locale, on the default speakers: never the virtual mic,
+    /// so when the speakers are the cable nothing is read. A little brisker than normal, as on the
+    /// Mac: the call keeps going while it reads.
+    async Task SayAloud(string text, string locale, CancellationToken cancel)
+    {
+        var out_ = Endpoints.Default(Endpoints.Flow.Render);
+        if (out_ is null || out_.Id == Endpoints.Cable()?.Id) return;
+        if (await WindowsVoice.Speak(text, locale, 1.08) is not { } voiced || cancel.IsCancellationRequested) return;
+        var speaker = new DeviceSpeaker(() => out_);
+        using var stop = cancel.Register(speaker.Stop);
+        speaker.Begin(voiced.rate);
+        speaker.Write(voiced.pcm);
+        await speaker.End();
     }
 
     public void SetHandsFree(bool on)
@@ -1546,6 +1591,8 @@ sealed partial class Controller
         ["confirmingEnd"] = ConfirmingEnd,
         ["voices"] = Listen.SessionId is { } vid && Store.Get(vid) is { } vs ? string.Join(",", vs.Lines.Where(l => l.Speaker == "them").Select(l => SpeakerLabels.Numbers(vs.Lines).TryGetValue(l.Id, out var n) ? n.ToString() : l.Voice is { } v ? $"v{v}" : "-")) : "",
         ["speak"] = Settings.Speak,
+        ["readAloud"] = Settings.ReadAloud,
+        ["readingAloud"] = ReadAloud.Deaf,
         ["speakState"] = Speak.State.ToString(),
         ["speakTarget"] = Speak.Target,
         ["said"] = Speak.Said,
@@ -1582,6 +1629,7 @@ sealed partial class Controller
 ///   updatefeed <url or file> | checkupdate
 ///   calls <program=name,…>|none|real | realcalls | endtimes <silence> <countdown> <grace>|off | endkeep
 ///   provider ling|openrouter|zenmux|custom | ai-model hear|text|voice <id> (设置 › AI 服务; no id: the recommended)
+///   readaloud on|off (their lines read aloud to you; `heard <text>` gives one to read)
 ///   ownvoice <wav>[|<text>] | ownvoice remove | ownvoice dialog [<wav>] | voice <lang>=<id> (我自己的声音)
 ///   open <id> [transcript] | play <seconds>|toggle|speed|follow|row <i> | recordaudio on|off (保存会议录音 and 回放)
 ///   aacencode <wav>|<out.aac> | aacrewrap <in.aac>|<out.m4a>[|<seconds>]
@@ -1669,6 +1717,7 @@ static class DebugServer
             case "hide": if (arg == "notes") app.HideNotes(); break;
             case "toast": app.Toast(L("纪要整理好了"), LF("%@ · 点这里打开", "Test"), () => app.ShowRecords()); break;
             case "problem": app.Listen.SimulateProblem(arg); break;
+            case "readaloud": app.SetReadAloud(arg == "on"); break;
             case "speak":
                 if (arg == "on" || arg == "off") { app.Settings.Speak = arg == "on"; app.Settings.Save(); app.SettingsChanged(); }
                 else _ = app.Speak.Speak(Wav.Bytes(Wav.Read(arg)), new DeviceSpeaker(Endpoints.Cable));

@@ -84,6 +84,8 @@ static class Icons
     public const string Eye = "M2.5,10 C2.5,10 5.3,5 10,5 C14.7,5 17.5,10 17.5,10 C17.5,10 14.7,15 10,15 C5.3,15 2.5,10 2.5,10 Z M12.2,10 A2.2,2.2 0 1 1 7.8,10 A2.2,2.2 0 1 1 12.2,10 Z";
     public const string Key = "M10.5,12 A3.5,3.5 0 1 1 3.5,12 A3.5,3.5 0 1 1 10.5,12 Z M9.5,9.5 L16,3 M13.5,5.5 L15.5,7.5";
     public const string Speaker = "M3.5,8 H6.5 L10.5,4.5 V15.5 L6.5,12 H3.5 Z M13.5,7.5 A3.5,3.5 0 0 1 13.5,12.5 M15.5,5.5 A6,6 0 0 1 15.5,14.5";
+    /// The speaker with an x, Windows' own muted sign: read aloud off.
+    public const string SpeakerOff = "M3.5,8 H6.5 L10.5,4.5 V15.5 L6.5,12 H3.5 Z M13.5,7.5 L17,12.5 M17,7.5 L13.5,12.5";
     public const string Globe = "M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 Z M3,10 H17 M10,3 C12,5 12.8,7.5 12.8,10 C12.8,12.5 12,15 10,17 C8,15 7.2,12.5 7.2,10 C7.2,7.5 8,5 10,3 Z";
     public const string Power = "M10,3 V10 M6,5.5 A6,6 0 1 0 14,5.5";
     public const string List = "M7,5.5 H16 M7,10 H16 M7,14.5 H16 M3.5,5.5 H4 M3.5,10 H4 M3.5,14.5 H4";
