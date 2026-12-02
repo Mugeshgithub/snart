@@ -59,6 +59,19 @@ public static class Languages
 
     public static readonly Lang[] Targets = Sources;
 
+    /// Tamil and Vietnamese, which only ElevenLabs Scribe hears well (the Mac's `Lang.cloud`).
+    public static bool HeardByElevenLabs(string code) => Base(code) is "ta" or "vi";
+
+    /// With your own keys, the pair's line when one side is Tamil or Vietnamese (the Mac's
+    /// tamilNote): heard by ElevenLabs once its key is saved, else it needs that key. Null otherwise.
+    public static string? ElevenLabsNote(string mine, string theirs, bool elevenKey)
+    {
+        var lang = new[] { mine, theirs }.Select(c => Sources.FirstOrDefault(l => l.Code == c && HeardByElevenLabs(c))).FirstOrDefault(l => l is not null);
+        if (lang is null) return null;
+        var name = lang.Name;
+        return elevenKey ? $"{name} is heard by ElevenLabs" : $"{name} needs your ElevenLabs key below";
+    }
+
     /// "fr-FR", "ta_IN" → "fr", "ta".
     public static string Base(string code) => code.Split('-', '_')[0].ToLowerInvariant();
 

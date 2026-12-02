@@ -4056,6 +4056,16 @@ static class Tests
         Check(Math.Abs(HandsFreeDetector.Rms([16384, -16384]) - 0.5f) < 1e-4, "RMS of half scale");
     }
 
+    // MARK: Languages
+
+    /// Own keys with Tamil or Vietnamese: the pair says ElevenLabs hears it, or that it needs the key.
+    public static void TamilAndVietnameseNeedElevenLabs()
+    {
+        Equal(null, Languages.ElevenLabsNote("en", "fr", false), "nothing to say for English and French");
+        Equal("Tamil needs your ElevenLabs key below", Languages.ElevenLabsNote("en", "ta", false), "Tamil, no key");
+        Equal("Vietnamese is heard by ElevenLabs", Languages.ElevenLabsNote("vi", "fr", true), "Vietnamese, key saved");
+    }
+
     // MARK: Help
 
     /// The Mac's SupportTests: a mail to support with the version and Windows, and Snart's own pages.

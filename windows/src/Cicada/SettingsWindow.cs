@@ -96,7 +96,8 @@ sealed partial class SettingsWindow : Window
         var pair = Languages.Sources.Select(l => (l.Code, l.Name)).ToList();
         Section(page, "lang", L("语言"), Group(
             Card(Icons.Globe, "I speak", "You read this, and speak it", Ui.Choice(pair, app.Settings.Mine, v => app.SetLanguages(v, app.Settings.Theirs))),
-            Card(null, "They speak", "They hear you in this, in your voice", Ui.Choice(pair, app.Settings.Theirs, v => app.SetLanguages(app.Settings.Mine, v))),
+            // Own keys with Tamil or Vietnamese: only ElevenLabs hears it, so say whether its key is there.
+            Card(null, "They speak", (app.Account.SignedIn ? null : Languages.ElevenLabsNote(app.Settings.Mine, app.Settings.Theirs, app.Eleven.CanHear)) ?? "They hear you in this, in your voice", Ui.Choice(pair, app.Settings.Theirs, v => app.SetLanguages(app.Settings.Mine, v))),
             Card(null, L("纪要语言"), null, Ui.Choice([("system", L("和字幕一样")), .. pair], app.Settings.NotesLanguage, v => { app.Settings.NotesLanguage = v; Save(); }))));
         if (current == "words") Section(page, "words", L("词表"), WordCards());
         var size = new Slider { Minimum = 18, Maximum = 32, Value = app.Settings.SubtitleSize, Width = 200, IsSnapToTickEnabled = true, TickFrequency = 1, VerticalAlignment = VerticalAlignment.Center };
