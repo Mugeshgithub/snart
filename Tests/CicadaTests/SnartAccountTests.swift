@@ -119,6 +119,19 @@ extension KeyFiles {
         #expect(json(api().checkoutRequest(.hour).httpBody)["item"] as? String == "hour")
     }
 
+    @Test func cancellingProAndWhenItEnds() {
+        let cancel = api().cancelProRequest(keep: false)
+        #expect(cancel.url?.path == "/api/billing/cancel" && cancel.httpMethod == "POST")
+        #expect(json(cancel.httpBody)["keep"] == nil)
+        #expect(json(api().cancelProRequest(keep: true).httpBody)["keep"] as? Bool == true)
+        // A cancelled Pro says when it ends, with or without milliseconds; a renewing one doesn't.
+        let ends = SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"pro","secondsLeft":60,"proEndsAt":"2027-01-02T10:00:00.000Z"}"#.utf8))
+        #expect(ends?.proEndsAt == Date(timeIntervalSince1970: 1_798_884_000))
+        #expect(SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"pro","secondsLeft":60,"proEndsAt":"2027-01-02T10:00:00Z"}"#.utf8))?.proEndsAt != nil)
+        #expect(SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"pro","secondsLeft":60,"proEndsAt":null}"#.utf8))?.proEndsAt == nil)
+        #expect(AccountCard.proLine(endsAt: nil) == "Renews every month. Extra hours €3.")
+    }
+
     @Test func hearIsMultipartWithFileAndLanguage() {
         let wav = CloudHearing.wav(Array(repeating: 0, count: 1600))
         let r = api().hearRequest(wav: wav, language: "ta", boundary: "B")

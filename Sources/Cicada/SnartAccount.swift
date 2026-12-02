@@ -64,6 +64,8 @@ struct SnartMe: Equatable {
     /// A clone is saved on the account, on any plan (`cloneVoiceId` is Pro only): on Free it can
     /// still be deleted.
     var hasClone = false
+    /// Pro that was cancelled: the day it ends. nil while it renews (or on Free).
+    var proEndsAt: Date?
 
     static func parse(_ data: Data) -> SnartMe? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -71,7 +73,17 @@ struct SnartMe: Equatable {
         let seconds = (root["secondsLeft"] as? NSNumber)?.intValue ?? 0
         return SnartMe(email: email, plan: Plan(rawValue: root["plan"] as? String ?? "") ?? .free, secondsLeft: max(0, seconds),
                        voices: root["voices"] as? [String: String] ?? [:], cloneVoiceId: root["cloneVoiceId"] as? String,
-                       hasClone: root["hasClone"] as? Bool ?? (root["cloneVoiceId"] is String))
+                       hasClone: root["hasClone"] as? Bool ?? (root["cloneVoiceId"] is String),
+                       proEndsAt: (root["proEndsAt"] as? String).flatMap { Self.date($0) })
+    }
+
+    /// "2027-01-02T10:00:00.000Z", with or without the milliseconds.
+    static func date(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
     }
 }
 
@@ -132,6 +144,8 @@ struct SnartAPI {
     /// Everything: the account, its voice and its subscription.
     func deleteAccountRequest() -> URLRequest { request("DELETE", "account", timeout: 60) }
     func checkoutRequest(_ item: Checkout) -> URLRequest { request("POST", "billing/checkout", json: ["item": item.rawValue]) }
+    /// Cancels Pro at the end of the paid period, or with `keep` undoes that.
+    func cancelProRequest(keep: Bool) -> URLRequest { request("POST", "billing/cancel", json: keep ? ["keep": true] : [:]) }
 
     /// What Scribe hears: a 16 kHz mono WAV of at most 30 s, and its language (ISO 639-1).
     func hearRequest(wav: Data, language: String, boundary: String = "snart-" + UUID().uuidString) -> URLRequest {
@@ -258,6 +272,13 @@ struct SnartAPI {
         return max(0, left)
     }
 
+    /// The day Pro now ends, or nil once it renews again.
+    func cancelPro(keep: Bool) async throws -> Date? {
+        let data = try await send(cancelProRequest(keep: keep))
+        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (root?["proEndsAt"] as? String).flatMap { SnartMe.date($0) }
+    }
+
     func checkout(_ item: Checkout) async throws -> URL {
         let data = try await send(checkoutRequest(item))
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -381,6 +402,22 @@ final class SnartAccount: ObservableObject {
     /// Upgrade / Buy an hour in progress, or why it didn't open: shown beside the buttons, so a
     /// click is never met with nothing.
     @Published private(set) var checkoutNote: String?
+    /// Cancelled Pro: the day it ends (`SnartMe.proEndsAt`).
+    @Published private(set) var proEndsAt: Date?
+
+    /// Cancel Pro at the end of the paid period, or keep it. nil when done, else why not.
+    func cancelPro(keep: Bool) async -> String? {
+        guard Self.routes else { return nil }
+        do {
+            proEndsAt = try await api.cancelPro(keep: keep)
+            return nil
+        } catch let f as SnartAPI.Failure {
+            observe(f)
+            return f == .signedOut ? "You're signed out. Sign in again first." : "That didn't go through. Try again in a moment."
+        } catch {
+            return "That didn't go through. Try again in a moment."
+        }
+    }
 
     /// Signed in or out, or out of minutes: the app routes its calls again.
     var onChange: (() -> Void)?
@@ -520,6 +557,7 @@ final class SnartAccount: ObservableObject {
         voices = me.voices
         cloneVoiceId = me.cloneVoiceId
         hasClone = me.hasClone
+        proEndsAt = me.proEndsAt
         let d = UserDefaults.standard
         d.set(me.email, forKey: "snartEmail")
         d.set(me.plan.rawValue, forKey: "snartPlan")

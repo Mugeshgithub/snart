@@ -10,6 +10,9 @@ struct AccountCard: View {
     @State private var confirmSignOut: SignOut?
 
     enum SignOut: Identifiable { case here, everywhere; var id: Self { self } }
+    @State private var confirmCancelPro = false
+    @State private var proBusy = false
+    @State private var proNote: String?
 
     var body: some View {
         SettingsCard {
@@ -50,9 +53,20 @@ struct AccountCard: View {
                 if let note = account.checkoutNote {
                     Text(verbatim: note).font(.system(size: 11))
                         .foregroundStyle(note == SnartAccount.opening ? Palette.secondary : Palette.warn).lineLimit(1)
+                } else if account.plan == .pro {
+                    // Pro: when it renews or ends, and the way out (or back), in one quiet line.
+                    HStack(spacing: 8) {
+                        Text(verbatim: proNote ?? Self.proLine(endsAt: account.proEndsAt))
+                            .font(.system(size: 11)).foregroundStyle(proNote == nil ? Palette.tertiary : Palette.warn).lineLimit(1)
+                        Spacer(minLength: 8)
+                        if account.proEndsAt != nil {
+                            SoftButton(proBusy ? "Keeping…" : "Keep Pro", dark: true) { setPro(keep: true) }.disabled(proBusy)
+                        } else {
+                            footerButton("Cancel Pro", quiet: true) { confirmCancelPro = true }
+                        }
+                    }
                 } else {
-                    Text(account.plan == .free ? "Pro is €12 a month: 4 hours and your own voice. Extra hours €3."
-                                               : "4 hours a month and your own voice. Extra hours €3.")
+                    Text("Pro is €12 a month: 4 hours and your own voice. Extra hours €3.")
                         .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(1)
                 }
                 // Quiet text buttons: leaving is always possible, never the loud choice.
@@ -67,6 +81,12 @@ struct AccountCard: View {
             .padding(.horizontal, 16).padding(.vertical, 10)
         }
         .sheet(isPresented: $deleteAccount) { DeleteAccountView(account: account) { deleteAccount = false } }
+        .sheet(isPresented: $confirmCancelPro) {
+            CancelProView(endsHint: Self.renewHint) {
+                confirmCancelPro = false
+                setPro(keep: false)
+            } cancel: { confirmCancelPro = false }
+        }
         .sheet(item: $confirmSignOut) { which in
             SignOutView(email: account.email, everywhere: which == .everywhere) {
                 account.signOut(everywhere: which == .everywhere)
@@ -78,6 +98,23 @@ struct AccountCard: View {
     private func footerButton(_ title: String, quiet: Bool = false, action: @escaping () -> Void) -> some View {
         Button(title, action: action)
             .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(quiet ? Palette.tertiary : Palette.secondary)
+    }
+
+    private func setPro(keep: Bool) {
+        proBusy = true
+        proNote = nil
+        Task {
+            proNote = await account.cancelPro(keep: keep)
+            proBusy = false
+        }
+    }
+
+    static let renewHint = "You keep Pro until the end of the month you paid for. No more charges after that."
+
+    /// "Renews every month. Extra hours €3." or "Pro until 2 Jan, then Free. It won't renew."
+    static func proLine(endsAt: Date?) -> String {
+        guard let endsAt else { return "Renews every month. Extra hours €3." }
+        return "Pro until \(endsAt.formatted(.dateTime.day().month(.abbreviated))), then Free. It won't renew."
     }
 
     /// "Free · 24 min left this month".
@@ -110,6 +147,31 @@ struct MinutesLeftPill: View {
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.6))
                 .help("Minutes left on your Snart plan this month")
         }
+    }
+}
+
+/// "Cancel Pro?": what happens, before anything is changed at Stripe.
+struct CancelProView: View {
+    let endsHint: String
+    let confirm: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(verbatim: "Cancel Pro?").font(.system(size: 18, weight: .bold))
+            Text(verbatim: endsHint + " Your own voice stays saved, and you can come back to Pro any time.")
+                .font(.system(size: 12.5)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Spacer(minLength: 8)
+                Button("Keep Pro", action: cancel)
+                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                    .keyboardShortcut(.cancelAction)
+                SoftButton("Cancel Pro", dark: true, action: confirm)
+            }
+        }
+        .padding(24)
+        .frame(width: 420, alignment: .leading)
+        .foregroundStyle(Palette.ink)
     }
 }
 
