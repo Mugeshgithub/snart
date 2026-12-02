@@ -161,9 +161,10 @@ sealed partial class Controller
     /// Deletes it at ElevenLabs and on the account; SettleVoice then picks a stock voice.
     public async Task<bool> DeleteOwnVoice()
     {
-        var ok = await Account.DeleteClone();
-        if (!ok) Toast("Your voice wasn't deleted", "Try again in a moment.");
-        return ok;
+        var r = await Account.DeleteClone();
+        if (r == SnartAccount.Result.Busy) Toast("Your voice is being deleted", SnartAccount.SayVoiceDelete(r));
+        else if (r != SnartAccount.Result.Sent) Toast("Your voice wasn't deleted", SnartAccount.SayVoiceDelete(r));
+        return r == SnartAccount.Result.Sent;
     }
 
     /// Out of minutes at the start: read them again (an hour may have been bought), then start or say so.

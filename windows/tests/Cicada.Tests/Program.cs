@@ -4583,11 +4583,22 @@ static class Tests
         Equal(null, SnartAccount.SettledVoice("my-elevenlabs-clone", "c-new", account.Info with { Plan = "free" }), "a clone of the user's own ElevenLabs account stays");
         Equal(null, SnartAccount.SettledVoice("c-new", "c-new", null), "account not read: leave it");
 
-        Check(await account.DeleteClone(), "deleted");
+        Equal(SnartAccount.Result.Sent, await account.DeleteClone(), "deleted");
         var del = server.Seen.Last(x => x.Path == "/api/clone");
         Equal(("DELETE", "tok-v"), (del.Method, del.Token), "delete route with the token");
         Equal(null, account.Info!.CloneVoiceId, "gone from the account");
         Check(!account.Info.HasClone, "nothing saved");
+    }
+
+    /// A delete already running (409 busy) asks to wait; anything else says it failed.
+    public static async Task DeletingYourVoiceTellsBusyFromFailed()
+    {
+        var busy = Account(new SnartServer((route, _) => Answer(HttpStatusCode.Conflict, "{\"error\":\"busy\"}")), "tok");
+        Equal(SnartAccount.Result.Busy, await busy.DeleteClone(), "409 busy");
+        Check(SnartAccount.SayVoiceDelete(SnartAccount.Result.Busy).Contains("Wait a moment"), "busy: wait and look again");
+        var failed = Account(new SnartServer((route, _) => Answer(HttpStatusCode.BadGateway, "{\"error\":\"delete_failed\"}")), "tok");
+        Equal(SnartAccount.Result.Failed, await failed.DeleteClone(), "502 delete_failed");
+        Equal("That didn't go through. Try again in a moment.", SnartAccount.SayVoiceDelete(SnartAccount.Result.Failed), "failed: try again");
     }
 
     public static async Task OwnVoiceRefusalsAreSaidCalmly()

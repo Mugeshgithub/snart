@@ -398,6 +398,15 @@ public sealed class SnartAccount
         _ => NoCheckout,
     };
 
+    /// Why "Delete my voice" didn't go through. A delete already running isn't a failure: wait.
+    public static string SayVoiceDelete(Result r) => r switch
+    {
+        Result.Busy => "Your voice is already being deleted. Wait a moment, then look again.",
+        Result.Offline => "Can't reach Snart right now. Try again in a moment.",
+        Result.SignedOut => "You're signed out. Sign in again first.",
+        _ => "That didn't go through. Try again in a moment.",
+    };
+
     public const string NoCheckout = "The payment page didn't open. Try again in a moment.";
 
     /// What every routed call does with the server's refusals: 401 signs out here, 402 means the
@@ -482,15 +491,20 @@ public sealed class SnartAccount
         return (Result.Created, id);
     }
 
-    /// Deletes the user's own voice at ElevenLabs and on the account.
-    public async Task<bool> DeleteClone(CancellationToken cancel = default)
+    /// Deletes the user's own voice at ElevenLabs and on the account: Sent when gone; Busy when a
+    /// delete (or a new voice) is already under way (409 busy), which only needs a moment; else
+    /// Offline, SignedOut or Failed.
+    public async Task<Result> DeleteClone(CancellationToken cancel = default)
     {
-        var (status, _) = await Send(() => Request(HttpMethod.Delete, "api/clone"), cancel);
-        if (status != HttpStatusCode.OK) return false;
+        var (status, body) = await Send(() => Request(HttpMethod.Delete, "api/clone"), cancel);
+        if (status == 0) return Result.Offline;
+        if (status == HttpStatusCode.Unauthorized) return Result.SignedOut;
+        if (status == HttpStatusCode.Conflict && ErrorCode(body) == "busy") return Result.Busy;
+        if (status != HttpStatusCode.OK) return Result.Failed;
         Log.Debug("account: own voice deleted");
         if (Info is { } info) { Info = info with { CloneVoiceId = null, HasClone = false }; Changed?.Invoke(); }
         await Refresh(cancel);
-        return true;
+        return Result.Sent;
     }
 
     static Result CloneRefused(HttpStatusCode status, string body) => (status, ErrorCode(body)) switch
