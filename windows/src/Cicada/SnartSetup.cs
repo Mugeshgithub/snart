@@ -213,6 +213,7 @@ sealed class SnartSetup : Window
         var stack = Stack(14, pro ? Heading("Sign in, then go Pro", "First your email, then Stripe's secure checkout for €12 a month.")
                                   : Heading("Sign in for Free", "30 minutes a month, no card and no keys."), CardOf(body));
         if (f.Note is not null) stack.Children.Add(Ui.Text(f.Note, 12, Palette.Secondary));
+        stack.Children.Add(Ui.Agreement(11.5));
         var links = new StackPanel { Orientation = Orientation.Horizontal };
         if (f.CodeSent) links.Children.Add(SmallLink("Use another email", f.Back, new Thickness(0, 0, 16, 0)));
         links.Children.Add(SmallLink("‹ Other plans", () => ShowPlan(null), default));

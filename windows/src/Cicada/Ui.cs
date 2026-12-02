@@ -297,6 +297,25 @@ static class Ui
         return t;
     }
 
+    /// "By signing in you agree to the Terms and Privacy Policy.", both pages a click away: under
+    /// every sign-in form, as on the Mac.
+    public static TextBlock Agreement(double size = 12)
+    {
+        var t = Text("", size, Palette.Secondary);
+        System.Windows.Documents.Hyperlink Link(string label, string url)
+        {
+            var h = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(label)) { Foreground = Palette.Secondary, Cursor = Cursors.Hand };
+            h.Click += (_, _) => Controller.Open(url);
+            return h;
+        }
+        t.Inlines.Add("By signing in you agree to the ");
+        t.Inlines.Add(Link("Terms", SupportLinks.Terms));
+        t.Inlines.Add(" and ");
+        t.Inlines.Add(Link("Privacy Policy", SupportLinks.Privacy));
+        t.Inlines.Add(".");
+        return t;
+    }
+
     public static FrameworkElement Dot(Brush color, double size = 8) => new Ellipse { Width = size, Height = size, Fill = color, VerticalAlignment = VerticalAlignment.Center };
 
     /// The live dot, dimming and brightening once a second while listening. Not a WPF animation:

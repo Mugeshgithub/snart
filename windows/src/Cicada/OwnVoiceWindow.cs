@@ -37,7 +37,7 @@ sealed class FileMic(byte[] wav) : IMicRecorder
 /// which makes the voice. Then it is chosen, and "Hear it" plays a line in it.
 sealed class OwnVoiceWindow
 {
-    public const string PrivacyUrl = "https://snart.cognivexai.eu/privacy";
+    public const string PrivacyUrl = SupportLinks.Privacy;
     public const string Consent = "This is my own voice, I'm 18 or older, and I agree that Snart sends this recording to ElevenLabs to make my voice.";
 
     readonly Controller app;

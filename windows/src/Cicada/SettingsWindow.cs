@@ -125,6 +125,7 @@ sealed partial class SettingsWindow : Window
             // New versions from Snart's own releases, as the Mac's version row.
             Card(null, L("检查更新"), UpdateDetail(), UpdateControl()),
             Card(null, "Help and feedback", SupportLinks.Email, Ui.LinkText("Email us", Controller.OpenHelp)),
+            Card(null, "Privacy and terms", null, Ui.Row(14, Ui.LinkText("Privacy", () => Controller.Open(SupportLinks.Privacy)), Ui.LinkText("Terms", () => Controller.Open(SupportLinks.Terms)))),
             Card(null, L("日志"), null, Ui.LinkText(L("打开日志"), () => OpenFolder(Path.GetDirectoryName(Paths.Log)!))),
             .. (!Paths.Dev && File.Exists(Install.Exe) ? new[] { Card(null, L("卸载知了"), L("会议记录默认留着"), Ui.LinkText(L("卸载…"), () => Install.Launch("--uninstall"))) } : []),
         ];
@@ -153,8 +154,13 @@ sealed partial class SettingsWindow : Window
         var cicada = Ui.LinkText("Built on Cicada (open source)", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/wquguru/cicada") { UseShellExecute = true }));
         cicada.FontSize = 11; cicada.Foreground = Palette.Secondary;
         if (cicada is TextBlock tb) { tb.TextWrapping = TextWrapping.Wrap; tb.MaxWidth = 130; }
+        // Help, and the pages a paying user may look for, from anywhere in Settings (the Mac's sidebar).
+        TextBlock Small(string label, Action act) { var t = Ui.LinkText(label, act, 11); t.Foreground = Palette.Secondary; return t; }
+        var links = Ui.Row(4, Small("Help", Controller.OpenHelp), Ui.Text("·", 11, Palette.Tertiary, wrap: false),
+            Small("Privacy", () => Controller.Open(SupportLinks.Privacy)), Ui.Text("·", 11, Palette.Tertiary, wrap: false),
+            Small("Terms", () => Controller.Open(SupportLinks.Terms)));
         var text = Ui.Stack(1, Ui.Row(6, Ui.Text("Snart", 13, Palette.Ink, FontWeights.SemiBold, wrap: false), version),
-            Ui.Text("by CognivexAI", 11, Palette.Secondary, wrap: false), cicada);
+            Ui.Text("by CognivexAI", 11, Palette.Secondary, wrap: false), cicada, links);
         return new Border
         {
             Margin = new Thickness(12, 0, 12, 14), Padding = new Thickness(10, 8, 10, 8), CornerRadius = new CornerRadius(14),
@@ -541,9 +547,12 @@ sealed partial class SettingsWindow : Window
         var detail = f.Note ?? (f.CodeSent ? "6 digits, from the email we sent" : "We email you a 6-digit code");
         var other = Ui.LinkText(f.CodeSent ? "Use another email" : "Not now", () => { if (f.CodeSent) f.Back(); else { signInOpen = false; Render(); } }, 12);
         other.Foreground = Palette.Secondary;
-        other.HorizontalAlignment = HorizontalAlignment.Right;
-        other.Margin = new Thickness(0, -4, 0, 10);
-        return Group(Ui.Stack(0, Card(null, f.CodeSent ? "Enter the code" : "Your email", detail, Ui.Row(8, field, go)), other));
+        // The terms on the left, the way back on the right, one line under the fields.
+        var foot = new DockPanel { Margin = new Thickness(0, -4, 0, 10) };
+        DockPanel.SetDock(other, Dock.Right);
+        foot.Children.Add(other);
+        foot.Children.Add(Ui.Agreement());
+        return Group(Ui.Stack(0, Card(null, f.CodeSent ? "Enter the code" : "Your email", detail, Ui.Row(8, field, go)), foot));
     }
 
     IEnumerable<FrameworkElement> SpeakCards()
