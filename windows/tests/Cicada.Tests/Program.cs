@@ -4303,8 +4303,13 @@ static class Tests
         Equal(ends, account.Info!.ProEndsAt, "the account says when Pro ends");
         Equal(null, await account.CancelPro(keep: true), "kept");
         Equal(null, account.Info!.ProEndsAt, "renews again");
-        var refused = Account(new SnartServer((_, _) => Answer(HttpStatusCode.BadRequest, "{\"error\":\"not_pro\"}")), "tok");
+        var refused = Account(new SnartServer((_, _) => Answer(HttpStatusCode.BadGateway, "{\"error\":\"cancel_failed\"}")), "tok");
         Equal("That didn't go through. Try again in a moment.", await refused.CancelPro(keep: false), "refused: a short line");
+        // Not on Pro any more: the account is read again instead of an error.
+        var stale = new SnartServer((route, _) => route == "GET /api/me" ? Answer(HttpStatusCode.OK, MeFree) : Answer(HttpStatusCode.BadRequest, "{\"error\":\"not_pro\"}"));
+        var was = Account(stale, "tok");
+        Equal(null, await was.CancelPro(keep: false), "not_pro: no error line");
+        Check(was.Info is { Pro: false } && stale.Seen.Last().Path == "/api/me", "the account read again: Free");
         var gone = Account(new SnartServer((_, _) => Answer(HttpStatusCode.Unauthorized, "{\"error\":\"signed_out\"}")), "tok");
         Equal("You're signed out. Sign in again first.", await gone.CancelPro(keep: false), "signed out");
 

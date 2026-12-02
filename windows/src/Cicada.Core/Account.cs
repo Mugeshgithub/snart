@@ -371,6 +371,9 @@ public sealed class SnartAccount
     {
         var (status, body) = await Send(() => CancelProRequest(keep), cancel);
         if (status == HttpStatusCode.Unauthorized) return "You're signed out. Sign in again first.";
+        // Not on Pro any more (ended, or changed on another device): this PC's view was stale.
+        // Reading the account again shows where it stands; nothing to complain about.
+        if (ErrorCode(body) == "not_pro") { await Refresh(cancel); return null; }
         if (status != HttpStatusCode.OK) return "That didn't go through. Try again in a moment.";
         Log.Debug($"account: Pro {(keep ? "kept" : "cancelled at the period's end")}");
         if (Info is { } info) { Info = info with { ProEndsAt = Date(Str(Parse(body)?["proEndsAt"])) }; Changed?.Invoke(); }
