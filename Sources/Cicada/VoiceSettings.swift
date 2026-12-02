@@ -181,12 +181,13 @@ struct VoiceSettings: View {
         .sheet(isPresented: $deleteSheet) { DeleteVoiceView(account: account) { deleteSheet = false } }
     }
 
-    /// Free with a clone kept from Pro: it isn't used, but it can always be erased.
+    /// Free with a clone kept from Pro: it isn't used, the server deletes it 30 days after Pro ended
+    /// (the privacy policy), and it can always be erased sooner.
     static func showsKeptClone(plan: SnartMe.Plan, hasClone: Bool) -> Bool { plan == .free && hasClone }
 
     private var keptCloneRow: some View {
         HStack(spacing: 10) {
-            Text("Your saved voice isn't used on Free.")
+            Text("Kept 30 days after Pro, then deleted.")
                 .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
             Spacer()
             Button("Delete my voice") { deleteSheet = true }

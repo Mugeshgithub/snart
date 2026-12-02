@@ -496,7 +496,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(verbatim: "Snart").font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(Palette.ink)
-                    Text(verbatim: "v" + Self.version).font(.system(size: 9.5, weight: .semibold).monospacedDigit())
+                    Text(verbatim: "v\(Support.version) beta").font(.system(size: 9.5, weight: .semibold).monospacedDigit())
                         .lineLimit(1).fixedSize()
                         .foregroundStyle(Palette.brand)
                         .padding(.horizontal, 6).frame(height: 16)
@@ -509,6 +509,15 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .help("github.com/wquguru/cicada")
+                // Help, and the pages a paying user may look for, from anywhere in Settings.
+                HStack(spacing: 4) {
+                    sidebarLink("Help", Support.mail(), hint: Support.email)
+                    Text(verbatim: "·").foregroundStyle(Palette.tertiary)
+                    sidebarLink("Privacy", Support.privacy, hint: nil)
+                    Text(verbatim: "·").foregroundStyle(Palette.tertiary)
+                    sidebarLink("Terms", Support.terms, hint: nil)
+                }
+                .font(.system(size: 10)).lineLimit(1)
             }
             .fixedSize()
             Spacer(minLength: 0)
@@ -518,7 +527,11 @@ struct SettingsView: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.95), lineWidth: 0.8))
     }
 
-    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    private func sidebarLink(_ title: String, _ url: URL, hint: String?) -> some View {
+        Link(destination: url) { Text(verbatim: title).foregroundStyle(Palette.secondary).underline() }
+            .buttonStyle(.plain)
+            .help(hint ?? url.absoluteString)
+    }
 
     // MARK: Sections
 

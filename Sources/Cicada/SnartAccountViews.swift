@@ -159,7 +159,7 @@ struct CancelProView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(verbatim: "Cancel Pro?").font(.system(size: 18, weight: .bold))
-            Text(verbatim: endsHint + " Your own voice stays saved, and you can come back to Pro any time.")
+            Text(verbatim: endsHint + " Your own voice is kept for 30 days after Pro ends, then deleted. Come back to Pro before then to keep it.")
                 .font(.system(size: 12.5)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Spacer(minLength: 8)
