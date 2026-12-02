@@ -93,10 +93,11 @@ struct VoiceSettings: View {
     static let languages = sourceLanguages.map { ($0.code, $0.name) }
     static func name(_ code: String) -> String { sourceLanguages.first { $0.code == code }?.name ?? code }
 
-    /// Tamil can't be heard on the Mac: ElevenLabs does it, so it needs the key below.
+    /// Tamil and Vietnamese can't be heard on the Mac: ElevenLabs does it, so it needs the key below.
     private var tamilNote: String? {
-        guard [model.myCode, model.theirCode].contains("ta") else { return nil }
-        return ElevenLabs.configured && version >= 0 ? "Tamil is heard by ElevenLabs" : "Tamil needs your ElevenLabs key below"
+        guard let lang = [model.myCode, model.theirCode].compactMap({ c in sourceLanguages.first { $0.code == c && $0.cloud } }).first
+        else { return nil }
+        return ElevenLabs.configured && version >= 0 ? "\(lang.name) is heard by ElevenLabs" : "\(lang.name) needs your ElevenLabs key below"
     }
 
     private static let clone = "clone"

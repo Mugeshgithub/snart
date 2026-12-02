@@ -31,10 +31,11 @@ import Testing
         #expect(LanguageDetector.score(conf: 0.9, chars: 3, text: "abc", lang: english) == 0.45)
     }
 
-    @Test func snartsFiveLanguagesWithTamilHeardByTheService() {
-        #expect(sourceLanguages.map(\.code) == ["en", "fr", "it", "de", "ta"])
-        #expect(targetLanguages.map(\.code) == ["en", "fr", "it", "de", "ta"])
-        #expect(sourceLanguages.filter(\.cloud).map(\.code) == ["ta"])
+    @Test func snartsSixLanguagesWithTamilAndVietnameseHeardByTheService() {
+        #expect(sourceLanguages.map(\.code) == ["en", "fr", "it", "de", "ta", "vi"])
+        #expect(targetLanguages.map(\.code) == ["en", "fr", "it", "de", "ta", "vi"])
+        // The Mac's speech analyzer has no Tamil or Vietnamese model: ElevenLabs hears them.
+        #expect(sourceLanguages.filter(\.cloud).map(\.code) == ["ta", "vi"])
         // Tamil presses still run through a Mac model, whose words are dropped.
         #expect(sourceLanguages.first { $0.code == "ta" }?.recognizerLocale == "en-US")
         #expect(sourceLanguages.first { $0.code == "de" }?.recognizerLocale == "de-DE")

@@ -51,10 +51,10 @@ public sealed record Lang(string Name, string Code);
 /// The languages the Mac app offers (Languages.swift), as translation codes.
 public static class Languages
 {
-    /// Snart's five, any two of them: what they speak and what you read and speak.
+    /// Snart's six, any two of them: what they speak and what you read and speak.
     public static readonly Lang[] Sources =
     [
-        new("English", "en"), new("French", "fr"), new("Italian", "it"), new("German", "de"), new("Tamil", "ta"),
+        new("English", "en"), new("French", "fr"), new("Italian", "it"), new("German", "de"), new("Tamil", "ta"), new("Vietnamese", "vi"),
     ];
 
     public static readonly Lang[] Targets = Sources;

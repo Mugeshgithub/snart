@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Talk across languages, in your own voice.</b><br>
-  A small Mac and Windows app by <a href="https://cognivexai.eu">CognivexAI</a> for calls in English, French, Italian, German and Tamil.<br>
+  A small Mac and Windows app by <a href="https://cognivexai.eu">CognivexAI</a> for calls in English, French, Italian, German, Tamil and Vietnamese.<br>
   <sub><i>Snart</i> is <i>trans</i> backwards, from <i>translation</i>.</sub>
 </p>
 
@@ -28,7 +28,7 @@ Snart is a modified version of Cicada, shared under the same Apache 2.0 license.
 
 - **They speak, you read.** Whatever the other side says on Zoom, Meet, Teams, WhatsApp Web or any browser call shows up as live subtitles in your language, in a small floating bubble.
 - **You speak, they hear you in their language, in your voice.** Hold the right ⌥ key (or turn on hands-free) and talk. About a second after you stop, the translation is spoken into the call with your own ElevenLabs voice clone.
-- **Any pair** of English, French, Italian, German and Tamil. Tamil understands everyday spoken Tamil and Tanglish (Tamil mixed with English), not just formal Tamil.
+- **Any pair** of English, French, Italian, German, Tamil and Vietnamese. Tamil understands everyday spoken Tamil and Tanglish (Tamil mixed with English), not just formal Tamil.
 - **Notes and past meetings.** Every call is saved on your Mac with a transcript and short notes.
 
 Your keys and your meetings stay on your Mac. Nothing is uploaded except the audio and text sent to the AI and voice services you choose.
@@ -208,7 +208,7 @@ Cicada is a full meeting assistant built around Chinese and English meetings. Sn
 | | Cicada | Snart |
 |---|---|---|
 | Use case | Following and recording meetings | Talking both ways on a call, in your own voice |
-| Languages | Chinese, English, Japanese, Korean, Spanish, French, German, Portuguese | English, French, Italian, German and Tamil, any pair |
+| Languages | Chinese, English, Japanese, Korean, Spanish, French, German, Portuguese | English, French, Italian, German, Tamil and Vietnamese, any pair |
 | Tamil | Not supported | Spoken Tamil and Tanglish, heard by ElevenLabs |
 | Your voice | Built-in voices and a voice clone through Ling | Your ElevenLabs voice clone |
 | AI service | Ling and other providers | Anthropic, OpenAI, OpenRouter or your own |

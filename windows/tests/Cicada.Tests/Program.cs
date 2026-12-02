@@ -3964,7 +3964,7 @@ static class Tests
         Equal("openrouter", AIProvider.Named(null).Id, "a service never named");
         Equal("anthropic,openai,openrouter,custom", string.Join(",", AIProvider.All.Select(p => p.Id)), "the menu, as on the Mac");
         Equal("anthropic/claude-haiku-5.5", new AppSettings().AIConfig().TextModel, "fastest Claude first");
-        Equal("en,fr,it,de,ta", string.Join(",", Languages.Sources.Select(l => l.Code)), "the five");
+        Equal("en,fr,it,de,ta,vi", string.Join(",", Languages.Sources.Select(l => l.Code)), "the six");
         Equal("ta", Languages.Base("ta-IN"), "base code");
     }
 
