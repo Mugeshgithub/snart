@@ -28,7 +28,7 @@ notarize() {
   }
 }
 ARCHS="${ARCH:-arm64}"
-rm -f build/Snart-*.zip build/Snart-*.dmg build/checksums.txt
+rm -f build/Snart-*.zip build/Snart-*.dmg build/Cicada-*.zip build/checksums.txt
 rm -rf build/dmg && mkdir -p build/dmg
 
 for A in $ARCHS; do
@@ -76,6 +76,9 @@ for A in $ARCHS; do
 done
 
 rm -f build/notary.json
-(cd build && shasum -a 256 Snart-*.dmg Snart-*.zip > checksums.txt)
+# Snart 0.1 only looks for Cicada-<v>-macOS-….zip in a release: the same zip under that name too,
+# so people on 0.1 are offered the update in the app.
+for z in build/Snart-*-macOS-*.zip; do cp "$z" "build/Cicada-${z#build/Snart-}"; done
+(cd build && shasum -a 256 Snart-*.dmg Snart-*.zip Cicada-*.zip > checksums.txt)
 echo "Packaged:"
-ls -1 build/Snart-*.dmg build/Snart-*.zip build/checksums.txt
+ls -1 build/Snart-*.dmg build/Snart-*.zip build/Cicada-*.zip build/checksums.txt
