@@ -120,7 +120,8 @@ sealed partial class SettingsWindow : Window
         FrameworkElement[] about =
         [
             // The project it is built on, one click away (Apache-2.0).
-            Card(null, $"Snart {Controller.Version} beta", "by CognivexAI",
+            // What Snart does, as the Mac's About (not Cicada's meeting-notes line); the badge says who.
+            Card(null, $"Snart {Controller.Version} beta", "Their words as subtitles in your language. Yours spoken in theirs, in your own voice.",
                 Ui.LinkText("Built on Cicada (open source)", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/wquguru/cicada") { UseShellExecute = true })),
                 AppIcon.Small(24)),
             // New versions from Snart's own releases, as the Mac's version row.
