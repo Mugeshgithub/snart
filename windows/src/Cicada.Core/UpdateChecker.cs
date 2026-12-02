@@ -28,7 +28,7 @@ public sealed class UpdateChecker
     /// The list, not `releases/latest`: a release that ships only the Mac, Android or Linux has no
     /// Windows zip, so the newest Windows release may be further down.
     public string Feed { get; set; } = Environment.GetEnvironmentVariable("CICADA_UPDATE_FEED") is { Length: > 0 } f
-        ? f : "https://api.github.com/repos/wquguru/cicada/releases?per_page=20";
+        ? f : "https://api.github.com/repos/Mugeshgithub/snart/releases?per_page=20";
 
     /// The running version, three parts ("1.4.0"), from VERSION via Directory.Build.props.
     public string Current { get; set; } = "0";
@@ -153,14 +153,17 @@ public sealed class UpdateChecker
             if (best is null || IsNewer(u.Version, best.Version)) best = u;
         }
         return best;
-        static bool IsZip(string name, string arch) => name.StartsWith("Cicada-") && name.EndsWith($"-Windows-{arch}.zip");
+        static bool IsZip(string name, string arch) => Ours(name) && name.EndsWith($"-Windows-{arch}.zip");
     }
 
     /// The installer's release asset, named like every platform's file: Cicada-1.2.0-Windows-x64.exe.
     /// 1.1.0 named it Cicada-Setup.exe / Cicada-Setup-arm64.exe and only finds those, so releases
     /// still carry copies under the old names (release.yml) and this accepts both.
     public static bool IsSetup(string name, string arch) =>
-        (name.StartsWith("Cicada-") && name.EndsWith($"-Windows-{arch}.exe")) || name == LegacySetupName(arch);
+        (Ours(name) && name.EndsWith($"-Windows-{arch}.exe")) || name == LegacySetupName(arch);
+
+    /// Snart's releases name files Snart-0.2.0-…; older builds looked for Cicada-…, so both count.
+    static bool Ours(string name) => name.StartsWith("Snart-") || name.StartsWith("Cicada-");
     public static string LegacySetupName(string arch) => arch == "ARM64" ? "Cicada-Setup-arm64.exe" : "Cicada-Setup.exe";
 
     /// One notification per version (the version last told is kept in settings), and none while

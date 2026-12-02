@@ -101,7 +101,8 @@ final class UpdateChecker {
             ?? (try? decoder.decode(Release.self, from: data)).map { [$0] }
     }
 
-    /// The newest published release that ships the Mac app. A release without the Mac zip only
+    /// The newest published release that ships the Mac app (Snart-… files; v0.1 looked for Cicada-…,
+    /// so releases also carry the Mac zip under that name for it). A release without the Mac zip only
     /// carries other platforms (the Mac app had no change), so it is skipped, not offered.
     #if arch(x86_64)
     nonisolated static let assetSuffix = "-macOS-Intel.zip"
@@ -113,7 +114,7 @@ final class UpdateChecker {
         let shipped = releases.compactMap { release -> Update? in
             guard release.draft != true, release.prerelease != true,
                   let url = URL(string: release.html_url),
-                  let zip = release.assets.first(where: { $0.name.hasPrefix("Cicada-") && $0.name.hasSuffix(suffix) })
+                  let zip = release.assets.first(where: { ($0.name.hasPrefix("Snart-") || $0.name.hasPrefix("Cicada-")) && $0.name.hasSuffix(suffix) })
             else { return nil }
             let checksums = release.assets.first { $0.name == "checksums.txt" }
             return Update(version: release.tag_name.trimmingCharacters(in: CharacterSet(charactersIn: "v")), url: url,
