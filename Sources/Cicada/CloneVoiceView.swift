@@ -72,7 +72,7 @@ struct CloneVoiceView: View {
     @State private var player: AVAudioPlayer?
     @State private var playing = false
 
-    static let privacy = URL(string: "https://snart.cognivexai.eu/privacy")!
+    static let privacy = Support.privacy
     private static let red = Color(red: 0.89, green: 0.33, blue: 0.31)
 
     /// About 70 s read aloud: plain talk with questions, numbers and a change of mood, so the voice

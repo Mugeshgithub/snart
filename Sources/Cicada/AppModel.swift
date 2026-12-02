@@ -3108,6 +3108,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         add("Past meetings") { [weak self] in self?.showMainWindow() }
         add("Import a recording…") { [weak self] in self?.model.chooseImportFiles() }
         menu.addItem(.separator())
+        // The menu bar app has no Help menu of its own (no Dock icon by default): help lives here.
+        add("Help and feedback…") { Support.openMail() }
+        add("About Snart") { AboutPanel.show() }
         add("Quit Snart", "q") { NSApp.terminate(nil) }
         return menu
     }

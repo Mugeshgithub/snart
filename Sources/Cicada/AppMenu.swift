@@ -95,6 +95,7 @@ final class AppMenu: NSObject, NSMenuItemValidation {
         help.addItem(item(L("新手引导"), #selector(onboarding)))
         help.addItem(.separator())
         help.addItem(item(L("\(name) 网站"), #selector(openWebsite)))
+        help.addItem(item("Email Us…", #selector(emailSupport)))
         help.addItem(item(L("反馈问题…"), #selector(reportIssue)))
         add(help, to: main)
 
@@ -191,6 +192,7 @@ final class AppMenu: NSObject, NSMenuItemValidation {
 
     @objc private func openWebsite() { NSWorkspace.shared.open(AboutPanel.website) }
     @objc private func reportIssue() { NSWorkspace.shared.open(AboutPanel.issues) }
+    @objc private func emailSupport() { Support.openMail() }
 
     @objc private func openSettings() { model?.openSettings() }
     @objc private func openAI() { model?.openSettings(.ai) }
