@@ -20,4 +20,11 @@ import Testing
         #expect(Support.terms.absoluteString == "https://snart.cognivexai.eu/terms")
         #expect(AboutPanel.website == Support.site)
     }
+
+    @Test func signInSaysWhatWentWrong() {
+        #expect(SnartSignIn.say(.serviceFailed("mail_failed")) == "We couldn't send the email. Try again in a moment.")
+        #expect(SnartSignIn.say(.tooMany).contains("Wait"))
+        #expect(SnartSignIn.say(.network).contains("Can't reach Snart"))
+        #expect(SnartSignIn.sentLine("a@b.eu").contains("spam"))
+    }
 }

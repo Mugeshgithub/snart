@@ -39,7 +39,7 @@ struct SnartSignIn: View {
                 }
             }
             HStack(spacing: 6) {
-                Text(verbatim: problem ?? (sent ? "We sent a code to \(email)." : hint))
+                Text(verbatim: problem ?? (sent ? Self.sentLine(email) : hint))
                     .font(.system(size: 11)).foregroundStyle(problem == nil ? Palette.tertiary : Palette.warn)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
@@ -82,8 +82,12 @@ struct SnartSignIn: View {
         case .tooMany: "Too many tries. Wait a few minutes."
         case .badCode: "That code didn't work. Check it, or send a new one."
         case .badDevice: "This Mac can't be signed in. Try again later."
+        case .serviceFailed("mail_failed"): "We couldn't send the email. Try again in a moment."
         case .network, .http: "Can't reach Snart right now. Try again in a moment."
         default: "That didn't work. Try again."
         }
     }
+
+    /// First-time codes often land in spam: say where to look before they give up.
+    static func sentLine(_ email: String) -> String { "Code sent to \(email). Not there? Check spam." }
 }
