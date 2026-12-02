@@ -26,5 +26,10 @@ import Testing
         #expect(SnartSignIn.say(.tooMany).contains("Wait"))
         #expect(SnartSignIn.say(.network).contains("Can't reach Snart"))
         #expect(SnartSignIn.sentLine("a@b.eu").contains("spam"))
+        // The terms under the form: the words, and both pages as links.
+        let agreement = SnartSignIn.agreement
+        #expect(String(agreement.characters) == "By signing in you agree to the Terms and Privacy Policy.")
+        let links = agreement.runs.compactMap(\.link)
+        #expect(links == [Support.terms, Support.privacy])
     }
 }

@@ -48,6 +48,8 @@ struct SnartSignIn: View {
                         .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Palette.secondary)
                 }
             }
+            Text(Self.agreement)
+                .font(.system(size: 11)).foregroundStyle(Palette.tertiary).tint(Palette.secondary)
         }
     }
 
@@ -87,6 +89,12 @@ struct SnartSignIn: View {
         default: "That didn't work. Try again."
         }
     }
+
+    /// Under the form: signing in is agreeing to the terms, both pages a click away.
+    static let agreement: AttributedString = {
+        let text = "By signing in you agree to the [Terms](\(Support.terms.absoluteString)) and [Privacy Policy](\(Support.privacy.absoluteString))."
+        return (try? AttributedString(markdown: text)) ?? AttributedString("By signing in you agree to the Terms and Privacy Policy.")
+    }()
 
     /// First-time codes often land in spam: say where to look before they give up.
     static func sentLine(_ email: String) -> String { "Code sent to \(email). Not there? Check spam." }
