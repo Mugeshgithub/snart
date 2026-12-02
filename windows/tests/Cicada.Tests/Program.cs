@@ -4224,6 +4224,49 @@ static class Tests
         Check(!account.SignedIn && account.Info is null && !File.Exists(Paths.KeyFile(SnartAccount.TokenName)), "and forgets the token here");
     }
 
+    /// Cancel Pro and Keep Pro (the Mac's cancellingProAndWhenItEnds): the request, the day Pro
+    /// ends with or without milliseconds, and the line under the plan.
+    public static async Task CancellingProAndWhenItEnds()
+    {
+        var server = new SnartServer((route, body) => route switch
+        {
+            "GET /api/me" => Answer(HttpStatusCode.OK, MeFree.Replace("\"free\"", "\"pro\"")),
+            "POST /api/billing/cancel" when body.Contains("keep") => Answer(HttpStatusCode.OK, "{\"proEndsAt\":null}"),
+            "POST /api/billing/cancel" => Answer(HttpStatusCode.OK, "{\"proEndsAt\":\"2027-01-02T10:00:00.000Z\"}"),
+            _ => Answer(HttpStatusCode.NotFound, "{}"),
+        });
+        var account = Account(server, "tok");
+        using (var r = account.CancelProRequest(keep: false))
+        {
+            Equal(("POST", "/api/billing/cancel"), (r.Method.Method, r.RequestUri!.AbsolutePath), "cancel route");
+            Equal("{}", await r.Content!.ReadAsStringAsync(), "cancel sends no keep");
+            Equal("tok", r.Headers.Authorization?.Parameter, "with the token");
+        }
+        using (var r = account.CancelProRequest(keep: true))
+            Equal(true, JsonNode.Parse(await r.Content!.ReadAsStringAsync())!["keep"]!.GetValue<bool>(), "keep: true undoes it");
+
+        var ends = new DateTimeOffset(2027, 1, 2, 10, 0, 0, TimeSpan.Zero);
+        Equal(ends, SnartAccount.ParseMe("{\"email\":\"a@b.eu\",\"plan\":\"pro\",\"secondsLeft\":60,\"proEndsAt\":\"2027-01-02T10:00:00.000Z\"}")!.ProEndsAt, "with milliseconds");
+        Equal(ends, SnartAccount.ParseMe("{\"email\":\"a@b.eu\",\"plan\":\"pro\",\"secondsLeft\":60,\"proEndsAt\":\"2027-01-02T10:00:00Z\"}")!.ProEndsAt, "without");
+        Equal(null, SnartAccount.ParseMe("{\"email\":\"a@b.eu\",\"plan\":\"pro\",\"secondsLeft\":60,\"proEndsAt\":null}")!.ProEndsAt, "renewing: none");
+        Equal(null, SnartAccount.ParseMe(MeFree)!.ProEndsAt, "an older server: none");
+
+        await account.Refresh();
+        Equal(null, await account.CancelPro(keep: false), "cancelled");
+        Equal(ends, account.Info!.ProEndsAt, "the account says when Pro ends");
+        Equal(null, await account.CancelPro(keep: true), "kept");
+        Equal(null, account.Info!.ProEndsAt, "renews again");
+        var refused = Account(new SnartServer((_, _) => Answer(HttpStatusCode.BadRequest, "{\"error\":\"not_pro\"}")), "tok");
+        Equal("That didn't go through. Try again in a moment.", await refused.CancelPro(keep: false), "refused: a short line");
+        var gone = Account(new SnartServer((_, _) => Answer(HttpStatusCode.Unauthorized, "{\"error\":\"signed_out\"}")), "tok");
+        Equal("You're signed out. Sign in again first.", await gone.CancelPro(keep: false), "signed out");
+
+        Equal("Renews every month. Extra hours €3.", SnartAccount.ProLine(null), "renewing");
+        var line = SnartAccount.ProLine(ends);
+        Check(Regex.IsMatch(line, @"^Pro until [12] Jan, then Free\. It won't renew\.$"), "cancelled: " + line);
+        Check(!(SnartAccount.RenewHint + line).Contains('\u2014'), "no em dashes");
+    }
+
     /// After the checkout opens, the account is read every 5 s until the plan or minutes change,
     /// for 5 minutes at most (the Mac's watchPayment).
     public static async Task CheckoutWatchesTheAccountUntilStripeConfirms()

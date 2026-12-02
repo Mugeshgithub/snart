@@ -9,8 +9,8 @@ namespace Cicada;
 
 /// What the server says about the signed-in user (GET /api/me).
 /// `HasClone`: a voice of the user's own is saved, on any plan (CloneVoiceId is Pro's only): Free can
-/// still delete it.
-public sealed record AccountInfo(string Email, string Plan, int SecondsLeft, IReadOnlyDictionary<string, string> Voices, string? CloneVoiceId, bool HasClone = false)
+/// still delete it. `ProEndsAt`: Pro that was cancelled, the day it ends; null while it renews.
+public sealed record AccountInfo(string Email, string Plan, int SecondsLeft, IReadOnlyDictionary<string, string> Voices, string? CloneVoiceId, bool HasClone = false, DateTimeOffset? ProEndsAt = null)
 {
     public bool Pro => Plan == "pro";
 }
@@ -361,6 +361,34 @@ public sealed class SnartAccount
     /// Shown while the checkout is on its way, so a click on Go Pro is never met with nothing.
     public const string Opening = "Opening Stripe's payment page…";
 
+    /// Cancels Pro at the end of the paid period, or with `keep` undoes that.
+    public HttpRequestMessage CancelProRequest(bool keep) =>
+        Request(HttpMethod.Post, "api/billing/cancel", Json(keep ? new JsonObject { ["keep"] = true } : new JsonObject()));
+
+    /// Cancel Pro (kept until the paid month ends) or keep it: null when done, else why not, for
+    /// the line under the plan. The account then says when Pro ends, or nothing once it renews.
+    public async Task<string?> CancelPro(bool keep, CancellationToken cancel = default)
+    {
+        var (status, body) = await Send(() => CancelProRequest(keep), cancel);
+        if (status == HttpStatusCode.Unauthorized) return "You're signed out. Sign in again first.";
+        if (status != HttpStatusCode.OK) return "That didn't go through. Try again in a moment.";
+        Log.Debug($"account: Pro {(keep ? "kept" : "cancelled at the period's end")}");
+        if (Info is { } info) { Info = info with { ProEndsAt = Date(Str(Parse(body)?["proEndsAt"])) }; Changed?.Invoke(); }
+        return null;
+    }
+
+    public const string RenewHint = "You keep Pro until the end of the month you paid for. No more charges after that.";
+
+    /// "Renews every month. Extra hours €3." or "Pro until 2 Jan, then Free. It won't renew."
+    public static string ProLine(DateTimeOffset? endsAt) => endsAt is { } d
+        ? $"Pro until {d.ToLocalTime().ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}, then Free. It won't renew."
+        : "Renews every month. Extra hours €3.";
+
+    /// "2027-01-02T10:00:00.000Z", with or without the milliseconds; null for anything else.
+    public static DateTimeOffset? Date(string? s) =>
+        s is not null && DateTimeOffset.TryParse(s, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+
     /// Why the checkout didn't open, as the Mac's SnartAccount.say(checkout:).
     public static string SayCheckout(HttpStatusCode status, string? code) => (status, code) switch
     {
@@ -577,7 +605,7 @@ public sealed class SnartAccount
         var left = o["secondsLeft"] is JsonValue v && v.TryGetValue<double>(out var s) ? (int)s : 0;
         var clone = Str(o["cloneVoiceId"]);
         var has = o["hasClone"] is JsonValue h && h.TryGetValue<bool>(out var b) ? b : clone is not null;
-        return new AccountInfo(email, Str(o["plan"]) == "pro" ? "pro" : "free", left, voices, clone, has || clone is not null);
+        return new AccountInfo(email, Str(o["plan"]) == "pro" ? "pro" : "free", left, voices, clone, has || clone is not null, Date(Str(o["proEndsAt"])));
     }
 
     static JsonNode? Parse(string json)

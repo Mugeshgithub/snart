@@ -37,6 +37,9 @@ sealed partial class SettingsWindow : Window
     readonly PasswordBox elevenKeyBox = new();
     readonly TextBox elevenVoiceBox = new();
     string? elevenPick;
+    // Cancel Pro / Keep Pro on its way, and why it didn't go through (in the Pro line's place).
+    bool proBusy;
+    string? proNote;
     // Sign in (AI Service, signed out): folded until "Sign in" is pressed.
     readonly SignInForm signIn;
     bool signInOpen;
@@ -464,11 +467,53 @@ sealed partial class SettingsWindow : Window
         footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => app.AskSignOut(this)), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out everywhere", () => app.AskSignOut(this, all: true))));
         yield return footer;
         // While Go Pro / Add an hour works, or when it failed, that line takes the helper's place.
-        var foot = app.CheckoutNote is { } note
+        // On Pro, when it renews or ends instead.
+        FrameworkElement foot = app.CheckoutNote is { } note
             ? Ui.Text(note, 12, note == SnartAccount.Opening ? Palette.Secondary : Palette.WarnIcon)
+            : info?.Pro == true ? ProLine(info)
             : Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
         foot.Margin = new Thickness(6, 4, 0, 0);
         yield return foot;
+    }
+
+    /// Pro, as the Mac's: when it renews or ends, and the way out (or back), in one quiet line.
+    /// Leaving is a quiet link; coming back, once cancelled, a button.
+    FrameworkElement ProLine(AccountInfo info)
+    {
+        var line = Ui.Text(proNote ?? SnartAccount.ProLine(info.ProEndsAt), 12, proNote is null ? Palette.Secondary : Palette.WarnIcon, wrap: false);
+        FrameworkElement act;
+        if (info.ProEndsAt is not null)
+        {
+            var keep = Ui.Button(proBusy ? "Keeping…" : "Keep Pro", () => _ = SetPro(keep: true), height: 28);
+            keep.IsEnabled = !proBusy;
+            act = keep;
+        }
+        else
+        {
+            var cancel = Ui.LinkText("Cancel Pro", AskCancelPro, 12);
+            cancel.Foreground = Palette.Secondary;
+            act = cancel;
+        }
+        return Ui.Row(10, line, act);
+    }
+
+    /// The Mac's CancelProView: what happens, before anything is changed at Stripe. Keeping Pro is
+    /// the easy answer (Esc too).
+    void AskCancelPro()
+    {
+        if (proBusy || Dialogs.Choose(this, "Cancel Pro?", SnartAccount.RenewHint + " Your own voice stays saved, and you can come back to Pro any time.", "Cancel Pro", "Keep Pro") != 1) return;
+        _ = SetPro(keep: false);
+    }
+
+    async Task SetPro(bool keep)
+    {
+        if (proBusy) return;
+        proBusy = true;
+        proNote = null;
+        Render();
+        proNote = await app.Account.CancelPro(keep);
+        proBusy = false;
+        Render();
     }
 
     void DeleteAccount()
