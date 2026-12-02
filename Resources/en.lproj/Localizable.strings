@@ -203,7 +203,7 @@
 "%@ 列出 %lld 个模型" = "%1$@ lists %2$lld models";
 
 /* AboutPanel */
-"把 Mac 正在播放的声音变成实时双语字幕和会议纪要" = "Live bilingual subtitles and meeting notes from whatever your Mac is playing";
+"把 Mac 正在播放的声音变成实时双语字幕和会议纪要" = "Their words as subtitles in your language. Yours spoken in theirs, in your own voice.";
 "网站" = "Website";
 "声纹模型：WeSpeaker ResNet34-LM（VoxCeleb），CC BY 4.0" = "Voiceprint model: WeSpeaker ResNet34-LM (VoxCeleb), CC BY 4.0";
 
