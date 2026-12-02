@@ -118,10 +118,12 @@ sealed partial class SettingsWindow : Window
         // 卸载 as in Settings › Apps, with the same confirmation; only an installed copy offers it.
         FrameworkElement[] about =
         [
-            // Snart: no update checks; the project it is built on, one click away (Apache-2.0).
+            // The project it is built on, one click away (Apache-2.0).
             Card(null, $"Snart {Controller.Version}", "by CognivexAI",
                 Ui.LinkText("Built on Cicada (open source)", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/wquguru/cicada") { UseShellExecute = true })),
                 AppIcon.Small(24)),
+            // New versions from Snart's own releases, as the Mac's version row.
+            Card(null, L("检查更新"), UpdateDetail(), UpdateControl()),
             Card(null, L("日志"), null, Ui.LinkText(L("打开日志"), () => OpenFolder(Path.GetDirectoryName(Paths.Log)!))),
             .. (!Paths.Dev && File.Exists(Install.Exe) ? new[] { Card(null, L("卸载知了"), L("会议记录默认留着"), Ui.LinkText(L("卸载…"), () => Install.Launch("--uninstall"))) } : []),
         ];
@@ -172,8 +174,8 @@ sealed partial class SettingsWindow : Window
         Render();
     }
 
-    /// An update was found or a check finished: only 关于 shows it.
-    public void UpdatesChanged() { if (current == "about") Render(); }
+    /// An update was found or a check finished: only 关于 shows it, on the General page.
+    public void UpdatesChanged() { if (current == PageOf("about")) Render(); }
 
     // The Mac's AppRows version row: what the last check found, and 检查更新 or 下载.
     string? UpdateDetail()

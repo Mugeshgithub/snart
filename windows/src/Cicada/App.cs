@@ -220,9 +220,9 @@ sealed partial class Controller
         FolderExport.Retry();
         application.Activated += (_, _) => FolderExport.Retry();
         // A dev build isn't what a release replaces: it checks only when pointed at a test feed.
+        // A release asks Snart's own releases (UpdateChecker.Feed), never Cicada's.
         UpdateChecker.CleanDownloads();
-        // Snart: never asks Cicada's GitHub for updates (a test feed in a dev build still can).
-        if (Paths.Dev && Environment.GetEnvironmentVariable("CICADA_UPDATE_FEED") is { Length: > 0 }) { checksUpdates = true; Updates.Start(); }
+        if (!Paths.Dev || Environment.GetEnvironmentVariable("CICADA_UPDATE_FEED") is { Length: > 0 }) { checksUpdates = true; Updates.Start(); }
         var watch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         watch.Tick += (_, _) => { _ = WatchEnd(); UpdateHandsFree(); EndIdleMeeting(); };
         watch.Start();
@@ -420,6 +420,8 @@ sealed partial class Controller
         // Snart: the Mac's menu (Show bubble, Start, Settings, Setup, Past meetings, Quit).
         if (Settings.View == "bubble") menu.Items.Add(NotesVisible ? Item("Hide bubble", ToggleNotes) : Item("Show bubble", ShowNotes));
         menu.Items.Add(new Separator());
+        // A newer release, for people who never open Settings: one click installs it.
+        if (Updates.Available is { } update) menu.Items.Add(Item(LF("知了有新版本 %@", update.Version), InstallUpdate, ink: Palette.AccentText));
         menu.Items.Add(Item(L("设置"), ShowSettings));
         menu.Items.Add(Item("Setup", () => ShowOnboarding()));
         menu.Items.Add(Item("Past meetings", () => ShowRecords()));
