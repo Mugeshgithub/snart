@@ -155,10 +155,12 @@ final class ShareClient {
     #endif
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 
-    /// Dev builds can point at a local Worker: `defaults write eu.cognivexai.interpreter.dev shareServer http://127.0.0.1:8787`.
+    /// Sharing is off in Snart: nothing may talk to the original project's servers (AGENTS.md). Dev
+    /// builds can still point at a local Worker: `defaults write eu.cognivexai.interpreter.dev shareServer http://127.0.0.1:8787`.
+    /// Without one, the reserved `.invalid` host makes every call fail before anything is sent.
     var base: URL {
-        if let s = UserDefaults.standard.string(forKey: "shareServer"), let u = URL(string: s) { return u }
-        return URL(string: "https://cicada.indaloop.app")!
+        if DevBuild.isDev, let s = UserDefaults.standard.string(forKey: "shareServer"), let u = URL(string: s) { return u }
+        return URL(string: "https://share.invalid")!
     }
 
     private struct DeviceFile: Codable {
