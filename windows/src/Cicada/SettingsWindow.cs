@@ -124,6 +124,7 @@ sealed partial class SettingsWindow : Window
                 AppIcon.Small(24)),
             // New versions from Snart's own releases, as the Mac's version row.
             Card(null, L("检查更新"), UpdateDetail(), UpdateControl()),
+            Card(null, "Help and feedback", SupportLinks.Email, Ui.LinkText("Email us", Controller.OpenHelp)),
             Card(null, L("日志"), null, Ui.LinkText(L("打开日志"), () => OpenFolder(Path.GetDirectoryName(Paths.Log)!))),
             .. (!Paths.Dev && File.Exists(Install.Exe) ? new[] { Card(null, L("卸载知了"), L("会议记录默认留着"), Ui.LinkText(L("卸载…"), () => Install.Launch("--uninstall"))) } : []),
         ];
@@ -172,6 +173,9 @@ sealed partial class SettingsWindow : Window
         current = PageOf(parts[0] == "ling" ? "ai" : parts[0]);
         if (current == "ai") modelsOpen = parts.Contains("models");
         Render();
+        // A section further down its page (About on General): scrolled to once laid out.
+        if (parts[0] != current && sections.TryGetValue(parts[0], out var section))
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => section.BringIntoView());
     }
 
     /// An update was found or a check finished: only 关于 shows it, on the General page.

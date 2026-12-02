@@ -4056,6 +4056,20 @@ static class Tests
         Check(Math.Abs(HandsFreeDetector.Rms([16384, -16384]) - 0.5f) < 1e-4, "RMS of half scale");
     }
 
+    // MARK: Help
+
+    /// The Mac's SupportTests: a mail to support with the version and Windows, and Snart's own pages.
+    public static void HelpMailHasTheVersionAndWindows()
+    {
+        var mail = SupportLinks.Mail("0.2.0", "Microsoft Windows 10.0.22631");
+        Check(mail.StartsWith("mailto:hello@cognivexai.eu?"), "to support: " + mail);
+        Check(mail.Contains("subject=Snart%200.2.0%20feedback"), "subject");
+        Check(mail.Contains(Uri.EscapeDataString("Snart 0.2.0 beta, Microsoft Windows 10.0.22631")), "version and Windows in the body");
+        Check(!mail.Contains(' ') && !mail.Contains('\n'), "spaces and line breaks encoded");
+        Equal("https://snart.cognivexai.eu/privacy/", SupportLinks.Privacy, "privacy");
+        Equal("https://snart.cognivexai.eu/terms/", SupportLinks.Terms, "terms");
+    }
+
     // MARK: The bubble's head
 
     /// The head never pushes the X off: the clock goes first, then the pill is cut, the buttons stay

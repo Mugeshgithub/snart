@@ -426,6 +426,9 @@ sealed partial class Controller
         menu.Items.Add(Item("Setup", () => ShowOnboarding()));
         menu.Items.Add(Item("Past meetings", () => ShowRecords()));
         menu.Items.Add(new Separator());
+        // As the Mac's status menu: help by email, and who made this.
+        menu.Items.Add(Item("Help and feedback…", OpenHelp));
+        menu.Items.Add(Item("About Snart", () => { ShowSettings(); SettingsPage("about"); }));
         menu.Items.Add(Item("Quit Snart", () => _ = Quit()));
         menu.Closed += (_, _) => menuHost.Hide();
         menu.IsOpen = true;
@@ -1517,6 +1520,9 @@ sealed partial class Controller
     public void OpenReleaseNotes() { if (Updates.Available is { } u) Open(u.Page); }
 
     /// False when no browser took it (none set, or Windows refused).
+    /// "Help and feedback…": a mail to support with this version and Windows filled in.
+    public static void OpenHelp() => Open(SupportLinks.Mail(Version));
+
     public static bool Open(string url)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); return true; }
