@@ -445,7 +445,7 @@ sealed partial class SettingsWindow : Window
         if (pro || info?.HasClone != true) return card;
         var erase = Ui.LinkText("Delete my voice", DeleteOwnVoice, 12);
         erase.Foreground = Palette.Secondary;
-        return Ui.Stack(0, card, Card(null, "Your saved voice is kept but not used on Free.", null, erase));
+        return Ui.Stack(0, card, Card(null, SnartAccount.KeptCloneLine, null, erase));
     }
 
     /// The Mac's DeleteVoiceView: erased at Snart and ElevenLabs, a stock voice after.
@@ -513,7 +513,7 @@ sealed partial class SettingsWindow : Window
     /// the easy answer (Esc too).
     void AskCancelPro()
     {
-        if (proBusy || Dialogs.Choose(this, "Cancel Pro?", SnartAccount.RenewHint + " Your own voice stays saved, and you can come back to Pro any time.", "Cancel Pro", "Keep Pro") != 1) return;
+        if (proBusy || Dialogs.Choose(this, "Cancel Pro?", SnartAccount.CancelProText, "Cancel Pro", "Keep Pro") != 1) return;
         _ = SetPro(keep: false);
     }
 

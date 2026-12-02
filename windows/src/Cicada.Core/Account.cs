@@ -381,6 +381,10 @@ public sealed class SnartAccount
     }
 
     public const string RenewHint = "You keep Pro until the end of the month you paid for. No more charges after that.";
+    /// "Cancel Pro?": the server deletes a saved voice 30 days after Pro ends (the privacy policy).
+    public const string CancelProText = RenewHint + " Your own voice is kept for 30 days after Pro ends, then deleted. Come back to Pro before then to keep it.";
+    /// Free with a voice saved from Pro: not used, and not kept for ever.
+    public const string KeptCloneLine = "Kept 30 days after Pro, then deleted.";
 
     /// "Renews every month. Extra hours €3." or "Pro until 2 Jan, then Free. It won't renew."
     public static string ProLine(DateTimeOffset? endsAt) => endsAt is { } d

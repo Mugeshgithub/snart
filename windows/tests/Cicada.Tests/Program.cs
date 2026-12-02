@@ -4316,7 +4316,8 @@ static class Tests
         Equal("Renews every month. Extra hours €3.", SnartAccount.ProLine(null), "renewing");
         var line = SnartAccount.ProLine(ends);
         Check(Regex.IsMatch(line, @"^Pro until [12] Jan, then Free\. It won't renew\.$"), "cancelled: " + line);
-        Check(!(SnartAccount.RenewHint + line).Contains('\u2014'), "no em dashes");
+        Check(!(SnartAccount.CancelProText + line).Contains('\u2014'), "no em dashes");
+        Check(SnartAccount.CancelProText.Contains("30 days after Pro ends, then deleted") && !SnartAccount.CancelProText.Contains("stays saved"), "the voice isn't kept for ever");
     }
 
     /// After the checkout opens, the account is read every 5 s until the plan or minutes change,
