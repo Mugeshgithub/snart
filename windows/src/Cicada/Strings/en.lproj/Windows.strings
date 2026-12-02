@@ -95,7 +95,7 @@
 "界面语言" = "App language";
 "看字幕和纪要怎么出现。纪要窗口不会抢走焦点，也不会出现在屏幕共享里。" = "See how subtitles and notes appear. The notes window never takes focus and stays out of screen sharing.";
 "知了 %@" = "Snart %@";
-"知了听的是电脑播放出来的声音，不用麦克风，也不用授权。放一段视频或音乐试试。" = "Snart listens to what your PC plays—no mic or permissions needed. Play a video or song to test it.";
+"知了听的是电脑播放出来的声音，不用麦克风，也不用授权。放一段视频或音乐试试。" = "Snart listens to what your PC plays. No mic or permissions needed. Play a video or song to test it.";
 "知了还在听" = "Snart is still listening";
 "知了需要 Windows 10 2004 或更新的版本。" = "Snart requires Windows 10 version 2004 or later.";
 "知道了" = "Got it";

@@ -55,12 +55,12 @@ static class FolderExportUi
         catch (Exception e) { Log.Debug($"folder export: security page not opened {e.GetType().Name}"); }
     }
 
-    /// 存到哪里: an Obsidian vault first (a new Cicada folder in it), then 文档 › Cicada, or any folder.
+    /// 存到哪里: an Obsidian vault first (a new Snart folder in it), then 文档 › Cicada, or any folder.
     public static string? Choose(Window? owner, string? current)
     {
         var options = new List<(string Title, string? Detail, string? Path)>();
         foreach (var v in FolderExportFormat.ObsidianVaults().Take(3))
-            options.Add((LF("Obsidian 库「%@」", FolderExportFormat.LastName(v)), L("在库里新建 Cicada 文件夹"), Path.Combine(v, "Snart")));
+            options.Add((LF("Obsidian 库「%@」", FolderExportFormat.LastName(v)), L("在库里新建 Cognivex 文件夹"), Path.Combine(v, "Snart")));
         var documents = FolderExportFormat.DocumentsFolder;
         options.Add((ShortPath(documents), null, documents));
         options.Add((L("其他文件夹…"), null, null));
