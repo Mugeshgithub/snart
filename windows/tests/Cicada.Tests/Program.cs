@@ -4216,6 +4216,7 @@ static class Tests
             "POST /api/auth/start" when body.Contains("bad@") => Answer(HttpStatusCode.BadRequest, "{\"error\":\"bad_email\"}"),
             "POST /api/auth/start" when body.Contains("temp@") => Answer(HttpStatusCode.BadRequest, "{\"error\":\"disposable_email\"}"),
             "POST /api/auth/start" when body.Contains("busy@") => Answer(HttpStatusCode.TooManyRequests, "{\"error\":\"too_many\"}"),
+            "POST /api/auth/start" when body.Contains("nomail@") => Answer(HttpStatusCode.BadGateway, "{\"error\":\"mail_failed\"}"),
             "POST /api/auth/start" => Answer(HttpStatusCode.OK, "{\"ok\":true}"),
             "POST /api/auth/verify" when body.Contains("\"000000\"") => Answer(HttpStatusCode.BadRequest, "{\"error\":\"bad_code\"}"),
             "POST /api/auth/verify" => Answer(HttpStatusCode.OK, "{\"token\":\"tok-123\"}"),
@@ -4234,6 +4235,9 @@ static class Tests
         Equal(SnartAccount.Result.BadEmail, await account.Start("bad@x"), "bad email");
         Equal(SnartAccount.Result.DisposableEmail, await account.Start("temp@x"), "disposable");
         Equal(SnartAccount.Result.TooMany, await account.Start("busy@x"), "too many");
+        Equal(SnartAccount.Result.MailFailed, await account.Start("nomail@x"), "the code email couldn't be sent");
+        Equal("We couldn't send the email. Try again in a moment.", SnartAccount.Say(SnartAccount.Result.MailFailed), "says so");
+        Check(SnartAccount.SentLine("a@b.eu").Contains("spam"), "sent: check spam");
 
         Equal(SnartAccount.Result.BadCode, await account.Verify("a@b.eu", "000 000"), "a wrong code");
         Check(!account.SignedIn, "still signed out");

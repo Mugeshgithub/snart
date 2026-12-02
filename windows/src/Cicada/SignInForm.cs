@@ -53,7 +53,7 @@ sealed class SignInForm
         if (r == SnartAccount.Result.Sent)
         {
             CodeSent = true;
-            Note = $"We sent a code to {email}.";
+            Note = SnartAccount.SentLine(email);
             render();
             _ = Code.Dispatcher.BeginInvoke(() => Code.Focus());
             return;

@@ -33,7 +33,7 @@ public sealed class SnartAccount
 
     public enum Result { Sent, SignedIn, BadEmail, DisposableEmail, TooMany, BadCode, BadDevice, SignedOut, UsedUp, Offline, Failed,
         Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed, CloneLimit, Busy, ServiceBusy, MeetingOpen, Silent,
-        EmptyRecording, CloneBusy }
+        EmptyRecording, CloneBusy, MailFailed }
 
     readonly AIKey key;
     readonly Func<string?> server;
@@ -529,6 +529,9 @@ public sealed class SnartAccount
         return m < 60 ? $"{m} min" : m % 60 == 0 ? $"{m / 60} h" : $"{m / 60} h {m % 60:00} min";
     }
 
+    /// First-time codes often land in spam: say where to look before they give up.
+    public static string SentLine(string email) => $"Code sent to {email}. Not there? Check spam.";
+
     /// The account line: "Free · 23 min left this month".
     public static string PlanLine(AccountInfo info) => $"{(info.Pro ? "Pro" : "Free")} · {(info.SecondsLeft <= 0 ? "No minutes left this month" : Left(info.SecondsLeft) + " left this month")}";
 
@@ -540,6 +543,7 @@ public sealed class SnartAccount
         Result.DisposableEmail => "Please use an email you keep.",
         Result.TooMany => "Too many tries. Wait a few minutes.",
         Result.BadCode => "That code didn't work. Check it, or send a new one.",
+        Result.MailFailed => "We couldn't send the email. Try again in a moment.",
         // The clone's lines, as the Mac's CloneUpload.say: nothing made, nothing charged.
         Result.Created => "Your own voice is ready.",
         Result.NeedsPro => "Your own voice comes with Pro. No voice was made.",
@@ -568,6 +572,7 @@ public sealed class SnartAccount
         (_, "disposable_email") => Result.DisposableEmail,
         (_, "too_many") or (HttpStatusCode.TooManyRequests, _) => Result.TooMany,
         (_, "bad_code") => Result.BadCode,
+        (_, "mail_failed") => Result.MailFailed,
         (_, "bad_device") => Result.BadDevice,
         (_, "signed_out") or (HttpStatusCode.Unauthorized, _) => Result.SignedOut,
         (_, "out_of_minutes") or (HttpStatusCode.PaymentRequired, _) => Result.UsedUp,
