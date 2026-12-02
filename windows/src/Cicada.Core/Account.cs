@@ -144,12 +144,24 @@ public sealed class SnartAccount
         return Result.SignedIn;
     }
 
+    /// The last read of the account failed (offline, the server down): with nothing read yet the
+    /// account card says so and offers a retry instead of "Reading your account…" for ever.
+    public bool ReadFailed { get; private set; }
+
+    /// What the account card says while there is no account read yet.
+    public string Reading => ReadFailed ? "Couldn't read your account." : "Reading your account…";
+
     /// Reads the plan, minutes and voices. False when offline or signed out.
     public async Task<bool> Refresh(CancellationToken cancel = default)
     {
         if (!SignedIn) return false;
         var (status, body) = await Send(() => Request(HttpMethod.Get, "api/me"), cancel);
-        if (status != HttpStatusCode.OK || ParseMe(body) is not { } info) return false;
+        if (status != HttpStatusCode.OK || ParseMe(body) is not { } info)
+        {
+            if (!ReadFailed && SignedIn) { ReadFailed = true; Changed?.Invoke(); }
+            return false;
+        }
+        ReadFailed = false;
         Info = info;
         OutOfMinutes = info.SecondsLeft <= 0;
         Changed?.Invoke();
@@ -174,6 +186,7 @@ public sealed class SnartAccount
     {
         key.Remove(TokenName);
         Info = null;
+        ReadFailed = false;
         OutOfMinutes = false;
         MeetingElsewhere = false;
         Meeting = null;

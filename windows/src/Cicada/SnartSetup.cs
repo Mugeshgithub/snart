@@ -231,7 +231,8 @@ sealed class SnartSetup : Window
         var voices = SettingsWindow.VoicePicker(picked, v => { app.SaveElevenLabs("", v == SettingsWindow.CloneChoice ? info!.CloneVoiceId! : v); Render(); }, 170, clone);
         var rows = new List<UIElement>
         {
-            Row(Icons.Lock, info?.Email ?? "Signed in", info is null ? "Reading your account…" : SnartAccount.PlanLine(info), Tick()),
+            Row(Icons.Lock, info?.Email ?? "Signed in", info is null ? app.Account.Reading : SnartAccount.PlanLine(info),
+                info is null && app.Account.ReadFailed ? SmallLink("Try again", app.RetryAccount, default) : Tick()),
             Line(),
             Row(Icons.Wave, "Your voice", "They hear you in it, in every language", voices),
         };

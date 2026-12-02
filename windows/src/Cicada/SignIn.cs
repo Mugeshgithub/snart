@@ -55,6 +55,13 @@ sealed partial class Controller
         _ = Account.Refresh();
     }
 
+    /// "Try again" after the account couldn't be read: at once, not after the 30 s wait.
+    public void RetryAccount()
+    {
+        refreshedAt = DateTime.MinValue;
+        RefreshAccount();
+    }
+
     public Task<SnartAccount.Result> SendCode(string email) => Account.Start(email);
 
     public async Task<SnartAccount.Result> SignIn(string email, string code)

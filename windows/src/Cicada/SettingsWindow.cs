@@ -462,12 +462,14 @@ sealed partial class SettingsWindow : Window
     {
         var a = app.Account;
         var info = a.Info;
-        var plan = info is null ? (app.Ling.Health.Failure is not null ? "Can't reach Snart right now" : "Reading your account…")
+        var plan = info is null ? a.Reading
             : info.Pro ? "Pro · 4 hours a month and your own clone" : "Free · 30 minutes a month, six voices";
         var left = info is null ? "" : a.OutOfMinutes || info.SecondsLeft <= 0 ? "No minutes left this month" : SnartAccount.Left(info.SecondsLeft) + " left this month";
         var buttons = new List<UIElement> { Ui.Button("Add an hour · €3", () => _ = app.Buy("hour"), height: 32) };
         if (info?.Pro != true) buttons.Add(Ui.Button("Go Pro", () => _ = app.Buy("pro"), Ui.Kind.Primary, height: 32));
-        var cards = new List<FrameworkElement> { Card(null, info?.Email ?? "Signed in", plan, new Border()) };
+        // Nothing read and the last try failed: a way to try again, not a wait that never ends.
+        FrameworkElement retry = info is null && a.ReadFailed ? Ui.LinkText("Try again", app.RetryAccount, 12) : new Border();
+        var cards = new List<FrameworkElement> { Card(null, info?.Email ?? "Signed in", plan, retry) };
         if (info is not null) cards.Add(Card(null, left, null, Ui.Row(8, [.. buttons])));
         yield return Group([.. cards]);
         // The Mac's footer: Sign out · Sign out everywhere, and Delete my account on the right.

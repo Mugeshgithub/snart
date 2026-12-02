@@ -4596,6 +4596,19 @@ static class Tests
         Check(!account.Info.HasClone, "nothing saved");
     }
 
+    /// The account can't be read (server down): the card says so instead of "Reading…" for ever,
+    /// and a later read that works clears it.
+    public static async Task AnAccountThatCantBeReadSaysSo()
+    {
+        var up = false;
+        var account = Account(new SnartServer((route, _) => up ? Answer(HttpStatusCode.OK, MeFree) : Answer(HttpStatusCode.InternalServerError, "{}")), "tok");
+        Equal("Reading your account…", account.Reading, "before the first read");
+        Check(!await account.Refresh() && account.ReadFailed, "the read failed");
+        Equal("Couldn't read your account.", account.Reading, "says so");
+        up = true;
+        Check(await account.Refresh() && !account.ReadFailed && account.Info is not null, "a retry that works clears it");
+    }
+
     /// A delete already running (409 busy) asks to wait; anything else says it failed.
     public static async Task DeletingYourVoiceTellsBusyFromFailed()
     {
