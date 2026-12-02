@@ -194,7 +194,7 @@ public sealed class LingClient
         this.config = config ?? (() => AIConfig.Default);
         http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.Timeout = Timeout.InfiniteTimeSpan; // per request below
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Snart-Windows/0.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(SupportLinks.UserAgent);
         KeyState = CurrentKey() is null ? KeyState.None : KeyState.Unchecked;
     }
 

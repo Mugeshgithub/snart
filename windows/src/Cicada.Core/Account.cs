@@ -55,7 +55,7 @@ public sealed class SnartAccount
         this.machineGuid = machineGuid ?? (() => null);
         http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.Timeout = Timeout.InfiniteTimeSpan; // per request below
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Snart-Windows/0.1");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(SupportLinks.UserAgent);
     }
 
     /// The server, ending in "/": the default, or a test server from settings (https, or http on

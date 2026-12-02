@@ -58,7 +58,7 @@ public sealed class UpdateChecker
         // own limit instead (Within), and the download a stall limit (Stall).
         http.Timeout = System.Threading.Timeout.InfiniteTimeSpan;
         // GitHub's API refuses requests without a User-Agent.
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("Cicada-Windows");
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(SupportLinks.UserAgent);
         http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
     }
 

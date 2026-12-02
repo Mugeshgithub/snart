@@ -4078,6 +4078,7 @@ static class Tests
         Check(!mail.Contains(' ') && !mail.Contains('\n'), "spaces and line breaks encoded");
         Equal("https://snart.cognivexai.eu/privacy/", SupportLinks.Privacy, "privacy");
         Equal("https://snart.cognivexai.eu/terms/", SupportLinks.Terms, "terms");
+        Check(Regex.IsMatch(SupportLinks.UserAgent, @"^Snart-Windows/\d+\.\d+\.\d+$") && SupportLinks.UserAgent != "Snart-Windows/0.1.0", "the real version: " + SupportLinks.UserAgent);
     }
 
     // MARK: The bubble's head
