@@ -69,8 +69,6 @@ sealed partial class Controller
     public readonly LiveFixes Fixes;
     /// 存到文件夹 (设置 › 隐私与启动): settled meetings written as Markdown into a folder.
     public readonly FolderExporter FolderExport;
-    /// 分享…: the share service, its device key and the links made (sealed files, never the record).
-    public readonly ShareClient Sharing = new(new DpapiProtector(), "windows", Version);
     /// 我自己的声音: the recording Ming clones the user's voice from, sealed like the keys.
     public readonly VoiceReference OwnVoice = new(new DpapiProtector());
     /// Dev (`silentlisten`): the language `heard` lines are in.
@@ -1242,15 +1240,6 @@ sealed partial class Controller
     public void OpenRecord(string id, string tab) { ShowRecords(id); mainWindow?.Select(id, tab); }
     public void Play(string arg) => mainWindow?.DebugPlay(arg);
 
-    /// 分享…: the dialog over the records window (or the screen's centre without it).
-    public ShareDialog ShareSheet(Session s)
-    {
-        ShareDialog.Current?.Close();
-        var d = new ShareDialog(this, s, mainWindow is { IsVisible: true } ? mainWindow : null);
-        d.Show();
-        return d;
-    }
-
     public void ShowRecords(string? id)
     {
         if (mainWindow is null) { mainWindow = new MainWindow(this, id); mainWindow.Closed += (_, _) => { mainWindow = null; WindowClosed(); }; }
@@ -1921,61 +1910,6 @@ static class DebugServer
             case "fixundo": app.Fixes.Undo(); break;
             case "fixeditor": { var (id, lineId) = FixTarget(app, arg); app.DebugEditLine(id, lineId); break; }  // fixeditor <line> [@id]
             case "vocabpaste": app.DebugPaste(arg); break;  // vocabpaste <line|line…>: 粘贴导入, filled in, not imported
-            case "share":
-            {
-                // share <record id>[,full][,pw] shares a meeting as the dialog would (CICADA_SHARE_SERVER
-                // points a dev build at a local Worker); unshare <record id> turns it off.
-                var p = arg.Split(',');
-                if (app.Store.Get(p[0]) is not { } s) return new JsonObject { ["error"] = "no such record" };
-                var o = new ShareOptions
-                {
-                    Scope = p.Contains("full") || s.Notes is not { IsEmpty: false } ? ShareScope.Full : ShareScope.Notes,
-                    Password = p.Contains("pw") ? SharePassword.Make() : null,
-                };
-                _ = Task.Run(async () =>
-                {
-                    var r = await app.Sharing.Share(s, o);
-                    Log.Debug(r switch
-                    {
-                        ShareOutcome.Shared x => $"share: {x.Record.Url}",
-                        ShareOutcome.Blocked b => $"share: blocked lines {string.Join(",", ShareHit.RecordLines(b.Hits, b.Kept).Order())}{(b.Hits.Any(h => h.Part == "notes") ? " and notes" : "")}",
-                        ShareOutcome.Failed f => $"share: failed {f.Code}",
-                        _ => "share: ?",
-                    });
-                });
-                break;
-            }
-            case "unshare":
-            {
-                if (app.Sharing.Store.Read(arg) is not { } r) return new JsonObject { ["error"] = "not shared" };
-                _ = Task.Run(async () => Log.Debug($"share: revoked {await app.Sharing.Revoke(r, arg)}"));
-                break;
-            }
-            // sharesheet <record id>[,full][,pw][,names][,30|365][,more][,go] opens 分享… (more presses 更改,
-            // go 生成并复制); sharesheet leaveout presses 去掉这些内容后分享; on the done step
-            // sharesheet copy|copylink|copypw|menu presses 复制, its menu's items, or opens the menu;
-            // sharesheet alone closes it.
-            case "sharesheet" or "shareSheet":
-            {
-                var p = arg.Split(',', StringSplitOptions.RemoveEmptyEntries);
-                if (p.Length == 0) { ShareDialog.Current?.Close(); break; }
-                if (p[0] == "leaveout") { ShareDialog.Current?.DebugLeaveOut(); break; }
-                if (p[0] is "copy" or "copylink" or "copypw" or "menu") { ShareDialog.Current?.Debug(p); break; }
-                if (app.Store.Get(p[0]) is not { } s) return new JsonObject { ["error"] = "no such record" };
-                app.ShowRecords(p[0]);
-                app.Dispatcher().BeginInvoke(() => app.ShareSheet(s).Debug(p));
-                break;
-            }
-            // shareinfo <record id>: the link kept for it (dev builds only, never logged) and the open dialog's step.
-            case "shareinfo":
-            {
-                var r = app.Sharing.Store.Read(arg);
-                return new JsonObject
-                {
-                    ["url"] = r?.Url, ["expiresAt"] = r?.ExpiresAt.ToUnixTimeSeconds(), ["scope"] = r?.Scope, ["password"] = r?.Password,
-                    ["sheet"] = ShareDialog.Current?.StepName,
-                };
-            }
             case "state": break;
             default: return new JsonObject { ["error"] = $"unknown command {parts[0]}" };
         }

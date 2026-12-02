@@ -3759,6 +3759,18 @@ static class Tests
         }
     }
 
+    /// Snart never talks to Cicada's share service: with no server given, nothing is sent at all.
+    public static async Task SharingIsOffWithoutAServer()
+    {
+        var sent = 0;
+        var handler = new ShareServer((_, _) => { sent++; return new HttpResponseMessage(HttpStatusCode.OK); });
+        var folder = Path.Combine(Paths.Root, "share-off-" + Guid.NewGuid().ToString("N"));
+        var client = new ShareClient(new PlainProtector(), "windows", "9.9.9", handler, folder);
+        Equal(null, client.Base, "no server, not cicada.indaloop.app");
+        Check(await client.Share(ShareSession(), new ShareOptions()) is ShareOutcome.Failed { Code: "disabled" }, "sharing fails as disabled");
+        Equal(0, sent, "nothing left this PC");
+    }
+
     public static async Task ShareClientSignsAndStores()
     {
         var folder = Path.Combine(Paths.Root, "share-test");
@@ -3787,7 +3799,7 @@ static class Tests
             }
             return Status(404, "{\"code\":\"not_found\"}");
         });
-        var client = new ShareClient(new PlainProtector(), "windows", "9.9.9", server, folder);
+        var client = new ShareClient(new PlainProtector(), "windows", "9.9.9", server, folder, new Uri("https://share.test"));
         var s = ShareSession();
         var shared = await client.Share(s, new ShareOptions { Password = "ruby-41-lake" }) as ShareOutcome.Shared;
         Check(shared is not null, "shared");

@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 
 namespace Cicada;
 
-// 分享…: a meeting as a link on cicada.indaloop.app, as on the Mac (ShareProjection.swift,
+// 分享…: a meeting as a link on a share service (off in Snart: ShareClient.Base), as on the Mac (ShareProjection.swift,
 // ShareClient.swift). Only the share document leaves the computer, the same bytes the Mac makes
 // (Tests/fixtures/share); server/src/doc.js reads exactly these fields.
 
@@ -350,19 +350,22 @@ public sealed class ShareClient
     readonly SemaphoreSlim registering = new(1, 1);
     public ShareStore Store { get; }
 
-    public ShareClient(IKeyProtector protector, string platform, string version, HttpMessageHandler? handler = null, string? folder = null)
+    public ShareClient(IKeyProtector protector, string platform, string version, HttpMessageHandler? handler = null, string? folder = null, Uri? server = null)
     {
-        this.protector = protector; this.platform = platform; this.version = version;
+        this.protector = protector; this.platform = platform; this.version = version; this.server = server;
         http = new HttpClient(handler ?? new HttpClientHandler()) { Timeout = TimeSpan.FromSeconds(90) };
         root = folder;
         Store = new ShareStore(protector, folder is null ? null : Path.Combine(folder, "Shares"));
     }
 
     readonly string? root;
+    readonly Uri? server;
 
-    /// A dev build can point at a local Worker: CICADA_SHARE_SERVER=http://127.0.0.1:8787.
-    public Uri Base => Environment.GetEnvironmentVariable("CICADA_SHARE_SERVER") is { Length: > 0 } s && Uri.TryCreate(s, UriKind.Absolute, out var u)
-        ? u : new Uri("https://cicada.indaloop.app");
+    /// Snart has no share service, and never talks to Cicada's (cicada.indaloop.app, the root
+    /// AGENTS.md): only a server given here (tests) or a local Worker in a dev build
+    /// (CICADA_SHARE_SERVER=http://127.0.0.1:8787). Null: every call fails as "disabled" before
+    /// anything leaves this PC.
+    public Uri? Base => server ?? (Paths.Dev && Environment.GetEnvironmentVariable("CICADA_SHARE_SERVER") is { Length: > 0 } s && Uri.TryCreate(s, UriKind.Absolute, out var u) ? u : null);
 
     string DeviceFile => Path.Combine(root ?? Paths.Root, "share-device.json");
 
@@ -397,7 +400,7 @@ public sealed class ShareClient
         {
             var d = LoadDevice();
             var key = Convert.FromBase64String(d.Key);
-            if (!force && d.Id is { } known && d.Server == Base.AbsoluteUri) return (key, known);
+            if (!force && d.Id is { } known && d.Server == Base?.AbsoluteUri) return (key, known);
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var pub = Ed25519.PublicKey(key);
             var nonce = await Task.Run(() => ProofOfWork(pub));
@@ -410,7 +413,7 @@ public sealed class ShareClient
                 Log.Debug($"share: register failed {status} {Field(data, "code") ?? "?"}");
                 throw new Failure(Field(data, "code") ?? "register_failed", RetryAfter(data));
             }
-            d.Id = id; d.Server = Base.AbsoluteUri;
+            d.Id = id; d.Server = Base?.AbsoluteUri;
             SaveDevice(d);
             Log.Debug("share: device registered");
             return (key, id);
@@ -440,7 +443,8 @@ public sealed class ShareClient
 
     async Task<(string body, int status)> Send(string method, string path, string? body, Dictionary<string, string>? headers, (byte[] key, string id)? signer)
     {
-        using var req = new HttpRequestMessage(new HttpMethod(method), new Uri(Base, path));
+        if (Base is not { } server) { Log.Debug("share: disabled, no share server"); throw new Failure("disabled", null); }
+        using var req = new HttpRequestMessage(new HttpMethod(method), new Uri(server, path));
         if (body is not null) req.Content = new StringContent(body, Encoding.UTF8, "application/json");
         req.Headers.TryAddWithoutValidation("X-Cicada-Client", $"{platform}/{version}");
         foreach (var (k, v) in headers ?? []) req.Headers.TryAddWithoutValidation(k, v);
