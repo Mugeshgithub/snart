@@ -343,7 +343,7 @@ sealed class SnartSetup : Window
         check.HorizontalAlignment = HorizontalAlignment.Left;
         return Stack(16, check, Big("You're ready.", 26),
             Stack(10,
-                Point(Icons.Play, "Press Start in the bubble."),
+                Point(Icons.Play, app.Account.SignedIn ? "Press Start in the bubble. Your minutes count only until End call." : "Press Start in the bubble."),
                 Point(Icons.Mic, "Join your call."),
                 Point(Icons.Keyboard, app.Settings.HandsFree ? "Talk. They hear you in their language." : $"Hold {PushToTalk.Label} and talk. They hear you in their language.")));
     }

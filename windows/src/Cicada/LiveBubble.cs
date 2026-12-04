@@ -149,7 +149,9 @@ sealed class LiveBubble : Window
         swap.Click += (_, _) => app.SetLanguages(st.Theirs, st.Mine);
         chip.Content = swap;
         pill.Content = Pill();
-        body.Content = app.Listen.Listening && app.ConfirmingEnd ? EndConfirm() : notes ? Notes() : Lines();
+        body.Content = app.Listen.Listening && app.ConfirmingEnd ? EndConfirm()
+            : !app.Listen.Listening && app.ConfirmingStart ? StartConfirm()
+            : notes ? Notes() : Lines();
         talk.Content = TalkLine();
         end.Content = app.Listen.Listening
             ? Ui.IconButton(Icons.Stop, "End call", app.RequestStop, Palette.Ink, 36, 14, fill: true)
@@ -237,6 +239,20 @@ sealed class LiveBubble : Window
         var stack = Ui.Stack(10,
             Ui.Text("End the call? Your notes will be ready in a moment.", 13, Palette.Ink),
             Ui.Row(8, Ui.Button("Keep going", app.CancelStop, height: 30), Ui.Button("End call", () => _ = app.StopListening(), Ui.Kind.Danger, height: 30)));
+        stack.VerticalAlignment = VerticalAlignment.Bottom;
+        return stack;
+    }
+
+    /// "Start the call?" before the minutes start counting (App.AskStart). Not yet is the easy answer.
+    UIElement StartConfirm()
+    {
+        var left = app.Account.Info is { SecondsLeft: > 0 } info ? $" {SnartAccount.Left(info.SecondsLeft)} left." : "";
+        var noAsk = new CheckBox { Content = Ui.Text("Don't ask again", 11, Palette.Secondary, wrap: false), VerticalContentAlignment = VerticalAlignment.Center };
+        var stack = Ui.Stack(8,
+            Ui.Text("Start the call?", 14, Palette.Ink, FontWeights.SemiBold),
+            Ui.Text("Minutes count from Start until End call." + left, 12, Palette.Secondary),
+            Ui.Row(8, Ui.Button("Not yet", app.CancelStart, height: 30), Ui.Button("Start", () => app.ConfirmStart(noAsk.IsChecked == true), Ui.Kind.Primary, height: 30)),
+            noAsk);
         stack.VerticalAlignment = VerticalAlignment.Bottom;
         return stack;
     }

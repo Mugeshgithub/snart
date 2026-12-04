@@ -73,6 +73,8 @@ public sealed class AppSettings
     [JsonPropertyName("speakHandsFree")] public bool HandsFree { get; set; }
     /// Their side read aloud to you in your language with Windows' voice (ReadAloud). Off by default.
     [JsonPropertyName("readAloud")] public bool ReadAloud { get; set; }
+    /// Signed in, Start asks first ("Start the call?"): ticking "Don't ask again" turns that off.
+    [JsonPropertyName("startNoAsk")] public bool StartNoAsk { get; set; }
     /// The talk key, a TalkKey name ("rcontrol", "f13"…): not every keyboard has right Ctrl.
     [JsonPropertyName("talkKey")] public string TalkKey { get; set; } = Cicada.TalkKey.Default;
     /// 我说的语言: "system" or a source code.

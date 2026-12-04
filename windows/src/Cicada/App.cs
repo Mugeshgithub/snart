@@ -460,7 +460,34 @@ sealed partial class Controller
     public async Task ToggleListening()
     {
         if (Listen.Listening) RequestStop();
+        else if (StartNeedsConfirm) AskStart();
         else await StartChecked(NewSource);
+    }
+
+    /// Signed in, Start asks first, as the Mac's requestStart: minutes count from Start until End
+    /// call, so a stray click or hotkey mustn't spend them. Own keys spend no minutes.
+    public bool ConfirmingStart { get; private set; }
+    bool StartNeedsConfirm => Account.SignedIn && !Account.OutOfMinutes && !Settings.StartNoAsk;
+
+    void AskStart()
+    {
+        ConfirmingStart = true;
+        ShowNotes();
+        Changed();
+    }
+
+    public void ConfirmStart(bool dontAskAgain)
+    {
+        ConfirmingStart = false;
+        if (dontAskAgain) { Settings.StartNoAsk = true; Settings.Save(); }
+        Changed();
+        _ = StartChecked(NewSource);
+    }
+
+    public void CancelStart()
+    {
+        ConfirmingStart = false;
+        Changed();
     }
 
     /// What 听哪里 says to listen to: the PC's audio, or the room through a microphone.
@@ -493,7 +520,7 @@ sealed partial class Controller
         var value = on ? ListenSource.Both : ListenSource.System;
         if (value == Settings.Listens)
         {
-            if (on && !Listen.Listening) _ = StartChecked(NewSource);
+            if (on && !Listen.Listening) _ = ToggleListening();
             return;
         }
         Settings.ListenSourceValue = value;
@@ -1586,6 +1613,7 @@ sealed partial class Controller
         ["hotkey"] = HotkeyRegistered,
         ["speakerVoices"] = Settings.SpeakerVoices,
         ["confirmingEnd"] = ConfirmingEnd,
+        ["confirmingStart"] = ConfirmingStart,
         ["voices"] = Listen.SessionId is { } vid && Store.Get(vid) is { } vs ? string.Join(",", vs.Lines.Where(l => l.Speaker == "them").Select(l => SpeakerLabels.Numbers(vs.Lines).TryGetValue(l.Id, out var n) ? n.ToString() : l.Voice is { } v ? $"v{v}" : "-")) : "",
         ["speak"] = Settings.Speak,
         ["readAloud"] = Settings.ReadAloud,
