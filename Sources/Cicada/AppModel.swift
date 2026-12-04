@@ -828,6 +828,7 @@ final class AppModel: ObservableObject {
         guard !listen.isRunning else { return }
         // Out of minutes: say so in the bubble instead of starting a meeting that stops at once.
         guard !accountBlocksStart(byUser: byUser) else { return }
+        startAsked = false
         // Starting by hand means the meeting is here now: open the room microphone too, when the
         // user turned on 开始听时打开麦克风 (设置 › 通用). Launch still stays silent.
         micAutoOpened = false
@@ -914,7 +915,35 @@ final class AppModel: ObservableObject {
         updates.notifyIfDue()  // held while the meeting was on
     }
 
-    func setRunning(_ on: Bool) { on ? start(byUser: true) : requestStop() }
+    func setRunning(_ on: Bool) { on ? requestStart() : requestStop() }
+
+    /// Signed in to a Snart plan, Start asks first ("Start the call? … 47 min left"): minutes count
+    /// from Start until End call, so a stray click mustn't spend them. Own keys spend no minutes.
+    @Published var startAsked = false
+    static let startNoAskKey = "startNoAsk"
+    var startNeedsConfirm: Bool { SnartAccount.routes && !UserDefaults.standard.bool(forKey: Self.startNoAskKey) }
+
+    func requestStart() {
+        guard !listen.isRunning, !accountBlocksStart(byUser: true) else { return }
+        // Setup closed before picking Free, Pro or own keys: nothing could translate, so back to
+        // its plan step instead of a meeting that hears and says nothing.
+        if !SnartAccount.routes, !ling.hasKey {
+            onboardingStep = 4
+            openOnboarding?()
+            return
+        }
+        guard startNeedsConfirm else { start(byUser: true); return }
+        liveWindow.show()
+        // Mini has no room for the question.
+        if liveWindow.size == .mini { liveWindow.setSize(.normal) }
+        startAsked = true
+    }
+
+    func confirmStart(dontAskAgain: Bool) {
+        startAsked = false
+        if dontAskAgain { UserDefaults.standard.set(true, forKey: Self.startNoAskKey) }
+        start(byUser: true)
+    }
 
     /// The menu (⌘R) and the panel switch: a meeting with lines is ended only after asking, with
     /// "继续记录" as the default so a stray Return keeps it going. An empty one just stops.
@@ -1120,7 +1149,7 @@ final class AppModel: ObservableObject {
         let value = !on ? "system" : Recognition.legacy ? "room" : "both"
         // Asking for the room is asking to listen, even with the switch already on.
         if value == settings.listenSource {
-            if on, !listen.isRunning { start(byUser: true) }
+            if on, !listen.isRunning { requestStart() }
             return
         }
         debugLog("mic \(on ? "on" : "off") (\(value))")
@@ -1133,7 +1162,7 @@ final class AppModel: ObservableObject {
             if settings.hearsBoth { startRoomSide() } else { stopRoomSide() }
         } else if on {
             // Asking for the room is asking to listen.
-            start(byUser: true)
+            requestStart()
         }
         applySystemMic()
         refreshMicUsers()

@@ -366,7 +366,7 @@ struct SetupView: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(Self.blue)
             Text(verbatim: "You're ready.").font(.system(size: 26, weight: .semibold, design: .rounded)).foregroundStyle(Palette.ink)
             VStack(alignment: .leading, spacing: 10) {
-                point("1.circle", "Press Start in the bubble.")
+                point("1.circle", SnartAccount.routes ? "Press Start in the bubble. Your minutes count only until End call." : "Press Start in the bubble.")
                 point("2.circle", "Join your call.")
                 point("3.circle", settings.speakHandsFree ? "Talk. They hear you in their language." : "Hold right ⌥ and talk. They hear you in their language.")
             }

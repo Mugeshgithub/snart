@@ -161,6 +161,7 @@ struct LiveView: View {
     var preview: [TranscriptLine]? = nil
     /// The drop shows the conversation or the meeting's notes.
     @State private var showNotes = false
+    @State private var dontAskStart = false
     /// Large: following the newest line, or reading back (`TranscriptFollow`).
     @State private var follow = TranscriptFollow()
 
@@ -347,7 +348,44 @@ struct LiveView: View {
 
     // MARK: Conversation
 
+    @ViewBuilder
     private var idle: some View {
+        if model.startAsked { startConfirm } else { readyView }
+    }
+
+    /// "Start the call?" before a Snart plan's minutes start counting (`AppModel.requestStart`).
+    /// Not yet is the easy answer, as End call's Keep going is.
+    private var startConfirm: some View {
+        VStack(spacing: 8) {
+            Text(verbatim: "Start the call?").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+            Text(verbatim: "Minutes count from Start until End call." + (account.minutesLeft.map { " \($0) min left." } ?? ""))
+                .font(.system(size: 11)).foregroundStyle(Palette.secondary)
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button { model.startAsked = false } label: {
+                    Text(verbatim: "Not yet").font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .padding(.horizontal, 12).frame(height: 26).modifier(Bead()).contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                Button { model.confirmStart(dontAskAgain: dontAskStart) } label: {
+                    Text(verbatim: "Start").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 26)
+                        .background(Capsule().fill(Palette.accent))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            Toggle(isOn: $dontAskStart) {
+                Text(verbatim: "Don't ask again").font(.system(size: 10.5)).foregroundStyle(Palette.secondary)
+            }
+            .toggleStyle(.checkbox).controlSize(.mini)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var readyView: some View {
         VStack(spacing: 10) {
             Text(verbatim: "Ready when you are.")
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary)
