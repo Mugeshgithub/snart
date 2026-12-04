@@ -4246,7 +4246,7 @@ static class Tests
             "GET /api/me" => Answer(HttpStatusCode.OK, MeFree),
             "DELETE /api/me" => Answer(HttpStatusCode.OK, "{}"),
             "POST /api/meeting/beat" => Answer(HttpStatusCode.OK, "{\"secondsLeft\":1470}"),
-            "POST /api/billing/checkout" => Answer(HttpStatusCode.OK, "{\"url\":\"https://checkout.example/s/1\"}"),
+            "POST /api/upgrade/link" => Answer(HttpStatusCode.OK, "{\"url\":\"https://checkout.example/s/1\"}"),
             _ => Answer(HttpStatusCode.NotFound, "{}"),
         });
         var account = Account(server);

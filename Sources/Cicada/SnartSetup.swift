@@ -254,7 +254,7 @@ struct SetupView: View {
                 Text(verbatim: note).font(.system(size: 11))
                     .foregroundStyle(note == SnartAccount.opening ? Palette.secondary : Palette.warn).padding(.leading, 4)
             } else if account.plan == .free && model.setupPlan == .pro {
-                Text(verbatim: "Opens Stripe's checkout in your browser. Pro starts as soon as it's paid.")
+                Text(verbatim: "Opens the payment page in your browser. Pro starts as soon as it's paid.")
                     .font(.system(size: 11)).foregroundStyle(Palette.tertiary).padding(.leading, 4)
             }
         }

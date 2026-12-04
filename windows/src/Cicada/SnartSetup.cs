@@ -248,7 +248,7 @@ sealed class SnartSetup : Window
         if (app.CheckoutNote is { } why)
             stack.Children.Add(Ui.Text(why, 11, why == SnartAccount.Opening ? Palette.Secondary : Palette.WarnIcon));
         else if (info is { Pro: false } && plan == Plan.Pro)
-            stack.Children.Add(Ui.Text("Opens Stripe's checkout in your browser. Pro starts as soon as it's paid.", 11, Palette.Tertiary));
+            stack.Children.Add(Ui.Text("Opens the payment page in your browser. Pro starts as soon as it's paid.", 11, Palette.Tertiary));
         stack.Children.Add(SmallLink("Sign out", () => app.AskSignOut(this), default));
         return stack;
     }

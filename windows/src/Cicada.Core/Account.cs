@@ -344,9 +344,11 @@ public sealed class SnartAccount
 
     /// The checkout page for "pro" or "hour", to open in the browser; when it couldn't be had, why
     /// instead, to show beside the buttons.
+    /// The website's upgrade page (Pro and an extra hour side by side), signed in by a one-time code;
+    /// `item` only picks which button has the focus, as on the Mac.
     public async Task<(string? Url, string? Problem)> Checkout(string item, CancellationToken cancel = default)
     {
-        var (status, body) = await Send(() => Request(HttpMethod.Post, "api/billing/checkout", Json(new JsonObject { ["item"] = item })), cancel);
+        var (status, body) = await Send(() => Request(HttpMethod.Post, "api/upgrade/link", Json(new JsonObject { ["item"] = item })), cancel);
         return status == HttpStatusCode.OK && Str(Parse(body)?["url"]) is { } url
             && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" ? (url, null) : (null, SayCheckout(status, ErrorCode(body)));
     }
@@ -372,7 +374,7 @@ public sealed class SnartAccount
     }
 
     /// Shown while the checkout is on its way, so a click on Go Pro is never met with nothing.
-    public const string Opening = "Opening Stripe's payment page…";
+    public const string Opening = "Opening the payment page…";
 
     /// Cancels Pro at the end of the paid period, or with `keep` undoes that.
     public HttpRequestMessage CancelProRequest(bool keep) =>

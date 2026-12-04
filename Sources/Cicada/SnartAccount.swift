@@ -143,7 +143,9 @@ struct SnartAPI {
     func endRequest(meeting: UUID) -> URLRequest { request("POST", "meeting/end", json: ["meeting": meeting.uuidString.lowercased()]) }
     /// Everything: the account, its voice and its subscription.
     func deleteAccountRequest() -> URLRequest { request("DELETE", "account", timeout: 60) }
-    func checkoutRequest(_ item: Checkout) -> URLRequest { request("POST", "billing/checkout", json: ["item": item.rawValue]) }
+    /// The website's upgrade page for this account (Pro and an extra hour side by side), signed in
+    /// by a one-time code: `item` only picks which button has the focus.
+    func checkoutRequest(_ item: Checkout) -> URLRequest { request("POST", "upgrade/link", json: ["item": item.rawValue]) }
     /// Cancels Pro at the end of the paid period, or with `keep` undoes that.
     func cancelProRequest(keep: Bool) -> URLRequest { request("POST", "billing/cancel", json: keep ? ["keep": true] : [:]) }
 
@@ -641,7 +643,7 @@ final class SnartAccount: ObservableObject {
 
     // MARK: Billing
 
-    /// Opens the server's checkout page in the browser.
+    /// Opens the website's upgrade page in the browser (`checkoutRequest`).
     func checkout(_ item: SnartAPI.Checkout) {
         guard Self.routes, checkoutNote != Self.opening else { return }
         let api = api
@@ -660,7 +662,7 @@ final class SnartAccount: ObservableObject {
         }
     }
 
-    static let opening = "Opening Stripe's payment page…"
+    static let opening = "Opening the payment page…"
 
     /// The payment happens in the browser: check the account every 5 s for up to 5 minutes, so Pro
     /// or the new hour shows here as soon as Stripe confirms it, without reopening anything.

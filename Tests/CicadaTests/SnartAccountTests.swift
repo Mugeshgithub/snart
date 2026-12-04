@@ -114,7 +114,7 @@ extension KeyFiles {
         #expect(beat.url?.path == "/api/meeting/beat")
         #expect(json(beat.httpBody)["meeting"] as? String == id.uuidString.lowercased())
         let pro = api().checkoutRequest(.pro)
-        #expect(pro.url?.path == "/api/billing/checkout")
+        #expect(pro.url?.path == "/api/upgrade/link")
         #expect(json(pro.httpBody)["item"] as? String == "pro")
         #expect(json(api().checkoutRequest(.hour).httpBody)["item"] as? String == "hour")
     }
