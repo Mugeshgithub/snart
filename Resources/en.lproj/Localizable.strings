@@ -51,8 +51,8 @@
 "更快、更省" = "Faster, cheaper";
 "女" = "Female";
 "男" = "Male";
-"最准" = "Most accurate";
 "最快、最省" = "Fastest, cheapest";
+"最准" = "Most accurate";
 "效果和价格最均衡" = "Best balance of quality and price";
 "更省" = "Cheaper";
 "和 Ling 同款" = "Same as Ling";
@@ -209,7 +209,6 @@
 
 /* AppMenu */
 "关于 %@" = "About %@";
-"检查更新…" = "Check for Updates…";
 "设置…" = "Settings…";
 "AI 服务…" = "AI Service…";
 "隐藏 %@" = "Hide %@";
@@ -251,6 +250,7 @@
 "反馈问题…" = "Report an Issue…";
 "开始记录" = "Start Recording";
 "安装 %@ 并重新打开" = "Install %@ and Reopen";
+"检查更新…" = "Check for Updates…";
 
 /* AppModel */
 "准备就绪" = "Ready";
@@ -299,12 +299,13 @@
 "换一段更长、更安静的发言再试。" = "Try a longer, quieter stretch of speech.";
 "没记住这个声音" = "Couldn't remember this voice";
 "导入" = "Import";
-"欢迎使用%@" = "Welcome to %@";
-"设置" = "Settings";
 "有新版本 %@" = "Version %@ is available";
 "正在记录会议" = "A meeting is being recorded";
 "退出会结束这场记录，已记下的内容会保存。" = "Quitting ends this recording. What has been recorded so far is saved.";
 "退出" = "Quit";
+
+/* CloneVoiceView */
+"播放中…" = "Playing…";
 
 /* CloudHearing */
 "key 已失效，到设置 › AI 服务里重填" = "The key stopped working. Enter a new one in Settings › AI Service";
@@ -520,6 +521,7 @@
 
 /* ListenPill */
 "开始听" = "Start listening";
+"设置" = "Settings";
 "知了" = "Snart";
 "会议已自动结束" = "Meeting ended by itself";
 "显示字幕条" = "Show Subtitle Bar";
@@ -1239,7 +1241,6 @@
 "已是最新版本" = "You’re up to date";
 "连不上 GitHub，请稍后再试" = "GitHub can’t be reached; try again later";
 "上次检查 %@" = "Last checked %@";
-"检查更新" = "Check for Updates";
 "重新看" = "Show Again";
 
 /* Updater */
@@ -1326,7 +1327,6 @@
 "这场会议没有记录到内容" = "Nothing was recorded in this meeting";
 "还没有会议" = "No meetings yet";
 "打开会议或视频，开始听后，每一场都会存在这里。" = "Open a meeting or a video and start listening: each one is kept here.";
-"先听一段示例" = "Try a sample first";
 "或导入录音、视频…" = "Or import a recording or video…";
 "转完后生成" = "After transcribing";
 "收起原话" = "Hide original";
@@ -1445,10 +1445,7 @@
 "用这个声音" = "Use This Voice";
 
 /* VoiceSettings */
-"你说英语，对方听到法语" = "You speak English, they hear French";
 "对方听到你自己的声音" = "They hear your own voice";
-"填好 key 和 Voice ID，对方就听到你的声音" = "Add your key and Voice ID so they hear your voice";
-"播放中…" = "Playing…";
 "已保存 · 留空则不变" = "Saved · leave empty to keep";
 "已保存" = "Saved";
 
@@ -1503,3 +1500,6 @@
 "新增 %lld · 补充听成 %lld · 跳过 %lld" = "%lld new · %lld updated · %lld skipped";
 "第 %@ 行没加进去：超过 40 个字" = "Line %@ not added: over 40 characters";
 "导入 %lld 个" = "Import %lld";
+
+/* Only the ports: Windows */
+"检查更新" = "Check for Updates";

@@ -48,9 +48,7 @@ final class UpdateChecker {
     }
 
     func start() {
-        // Cognivex Interpreter has no release feed yet: no background checks until it has one, so
-        // nothing ever offers to install another app over this one.
-        guard ProcessInfo.processInfo.environment["CICADA_UPDATE_FEED"] != nil else { return }
+        // Snart's own releases (`feed`); a dev build never gets here (`Updates.start`).
         Task { await check() }
         // A short tick that checks when due, not one 4-hour timer: a timer doesn't count while
         // the Mac sleeps, so a laptop that is often closed would hardly ever check.
