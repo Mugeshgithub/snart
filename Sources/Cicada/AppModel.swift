@@ -667,7 +667,7 @@ final class AppModel: ObservableObject {
     /// Switches or lets go to match the settings (同声传译, 自动切换, 声音输出到).
     func applySystemMic() {
         // Speaking off: turning it off already put the mic back; a crash leftover waits for 还原.
-        if wantsSystemMic { systemMic.engage(wanted: true) } else if settings.speakEnabled { systemMic.release() }
+        if wantsSystemMic { systemMic.engage(wanted: true, voice: speak.outputDevice()) } else if settings.speakEnabled { systemMic.release() }
         refreshSystemMic()
     }
 
@@ -679,7 +679,7 @@ final class AppModel: ObservableObject {
 
     /// 换回 / 切换: the virtual mic as the system default again.
     func switchSystemMic() {
-        systemMic.engage(wanted: true)
+        systemMic.engage(wanted: true, voice: speak.outputDevice())
         refreshSystemMic()
     }
 

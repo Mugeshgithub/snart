@@ -155,9 +155,13 @@ final class SystemMic {
 
     /// Makes the virtual mic the system default, remembering the real one it replaces.
     /// `wanted` is false when switching makes no sense (feature off, voice sent elsewhere).
-    func engage(wanted: Bool) {
+    /// `voice` is where the voice goes: the system mic must be that same device, or a call in the
+    /// browser hears silence (BlackHole 16ch picked while the voice went to 2ch).
+    func engage(wanted: Bool, voice: OutputDevice?) {
         guard wanted else { release(); return }
-        guard let virtual = AudioDevices.inputs().first(where: \.isVirtualMic) else { refresh(wanted: wanted); return }
+        let inputs = AudioDevices.inputs()
+        guard let virtual = inputs.first(where: { $0.uid == voice?.uid }) ?? inputs.first(where: \.isVirtualMic)
+        else { refresh(wanted: wanted); return }
         let current = AudioDevices.defaultInput
         // Keep a save left over from a crash: by now the default is the virtual mic.
         if settings.savedSystemInput.isEmpty || device(settings.savedSystemInput) == nil,
