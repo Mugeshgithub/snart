@@ -124,7 +124,7 @@ sealed class SnartSetup : Window
         Stack(10,
             Point(Icons.Subtitles, "They speak, you read it in your language."),
             Point(Icons.Wave, "You speak, they hear it in theirs, in your voice."),
-            Point(Icons.Globe, "English, French, Italian, German, Tamil and Vietnamese.")));
+            Point(Icons.Globe, "English, French, Italian, German, Tamil, Vietnamese and Hindi.")));
 
     UIElement Hearing()
     {

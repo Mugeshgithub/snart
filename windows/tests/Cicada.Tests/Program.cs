@@ -3976,7 +3976,7 @@ static class Tests
         Equal("openrouter", AIProvider.Named(null).Id, "a service never named");
         Equal("anthropic,openai,openrouter,custom", string.Join(",", AIProvider.All.Select(p => p.Id)), "the menu, as on the Mac");
         Equal("anthropic/claude-haiku-5.5", new AppSettings().AIConfig().TextModel, "fastest Claude first");
-        Equal("en,fr,it,de,ta,vi", string.Join(",", Languages.Sources.Select(l => l.Code)), "the six");
+        Equal("en,fr,it,de,ta,vi,hi", string.Join(",", Languages.Sources.Select(l => l.Code)), "the seven");
         Equal("ta", Languages.Base("ta-IN"), "base code");
     }
 
@@ -4076,6 +4076,7 @@ static class Tests
         Equal(null, Languages.ElevenLabsNote("en", "fr", false), "nothing to say for English and French");
         Equal("Tamil needs your ElevenLabs key below", Languages.ElevenLabsNote("en", "ta", false), "Tamil, no key");
         Equal("Vietnamese is heard by ElevenLabs", Languages.ElevenLabsNote("vi", "fr", true), "Vietnamese, key saved");
+        Equal("Hindi needs your ElevenLabs key below", Languages.ElevenLabsNote("hi", "en", false), "Hindi, no key");
     }
 
     // MARK: Help

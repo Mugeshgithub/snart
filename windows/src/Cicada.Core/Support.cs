@@ -51,18 +51,18 @@ public sealed record Lang(string Name, string Code);
 /// The languages the Mac app offers (Languages.swift), as translation codes.
 public static class Languages
 {
-    /// Snart's six, any two of them: what they speak and what you read and speak.
+    /// Snart's seven, any two of them: what they speak and what you read and speak.
     public static readonly Lang[] Sources =
     [
-        new("English", "en"), new("French", "fr"), new("Italian", "it"), new("German", "de"), new("Tamil", "ta"), new("Vietnamese", "vi"),
+        new("English", "en"), new("French", "fr"), new("Italian", "it"), new("German", "de"), new("Tamil", "ta"), new("Vietnamese", "vi"), new("Hindi", "hi"),
     ];
 
     public static readonly Lang[] Targets = Sources;
 
-    /// Tamil and Vietnamese, which only ElevenLabs Scribe hears well (the Mac's `Lang.cloud`).
-    public static bool HeardByElevenLabs(string code) => Base(code) is "ta" or "vi";
+    /// Tamil, Vietnamese and Hindi, which only ElevenLabs Scribe hears well (the Mac's `Lang.cloud`).
+    public static bool HeardByElevenLabs(string code) => Base(code) is "ta" or "vi" or "hi";
 
-    /// With your own keys, the pair's line when one side is Tamil or Vietnamese (the Mac's
+    /// With your own keys, the pair's line when one side is Tamil, Vietnamese or Hindi (the Mac's
     /// tamilNote): heard by ElevenLabs once its key is saved, else it needs that key. Null otherwise.
     public static string? ElevenLabsNote(string mine, string theirs, bool elevenKey)
     {

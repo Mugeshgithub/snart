@@ -13,7 +13,7 @@ struct Lang: Equatable {
     let code: String
 }
 
-// Snart's six languages. Tamil and Vietnamese have no speech model in the Mac's speech analyzer:
+// Snart's seven languages. Tamil, Vietnamese and Hindi have no speech model in the Mac's speech analyzer:
 // ElevenLabs hears them (`Lang.cloud`).
 let sourceLanguages: [Lang] = [
     .init(name: "English", locale: "en-US", code: "en"),
@@ -22,6 +22,7 @@ let sourceLanguages: [Lang] = [
     .init(name: "German", locale: "de-DE", code: "de"),
     .init(name: "Tamil", locale: "ta-IN", code: "ta"),
     .init(name: "Vietnamese", locale: "vi-VN", code: "vi"),
+    .init(name: "Hindi", locale: "hi-IN", code: "hi"),
 ]
 
 let targetLanguages: [Lang] = [
@@ -31,11 +32,12 @@ let targetLanguages: [Lang] = [
     .init(name: "German", locale: "de", code: "de"),
     .init(name: "Tamil", locale: "ta", code: "ta"),
     .init(name: "Vietnamese", locale: "vi", code: "vi"),
+    .init(name: "Hindi", locale: "hi", code: "hi"),
 ]
 
 extension Lang {
     /// Heard by a service (ElevenLabs Scribe), not on the Mac.
-    var cloud: Bool { code == "ta" || code == "vi" }
+    var cloud: Bool { code == "ta" || code == "vi" || code == "hi" }
     /// The Mac model a press still runs through when the language is heard by the service: its words
     /// are thrown away, it only keeps the press flowing (`SpeakEngine`).
     var recognizerLocale: String { cloud ? "en-US" : locale }
