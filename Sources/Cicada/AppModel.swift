@@ -3106,8 +3106,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     /// Dock icon or Finder: bring back what is open; the main window only when nothing is.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        // The bubble is the app: it always comes, with whatever else is open (Settings open used to
+        // be all a click brought back, so the bubble seemed impossible to find).
+        model.liveWindow.show()
         let open = [mainWindow, settingsWindow, onboardingWindow].compactMap { $0 }.filter { $0.isVisible || $0.isMiniaturized }
-        if open.isEmpty { model.liveWindow.show() } else { open.forEach { $0.deminiaturize(nil) }; NSApp.activate() }
+        if !open.isEmpty { open.forEach { $0.deminiaturize(nil) }; NSApp.activate() }
         return false
     }
 
