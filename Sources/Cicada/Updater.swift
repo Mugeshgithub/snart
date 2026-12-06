@@ -40,7 +40,9 @@ enum Updater {
 
             let unpacked = work.appendingPathComponent("unpacked")
             try await run("/usr/bin/ditto", "-x", "-k", zip.path, unpacked.path)
-            let newApp = unpacked.appendingPathComponent("Cicada.app")
+            // Releases name it Cicada.app in the zip, which every earlier updater looks for; a later
+            // one may say Snart.app. It lands under this app's own name either way (`swapScript`).
+            guard let newApp = Self.unpackedApp(in: unpacked) else { throw Failure(L("下载的不是预期的版本")) }
             let info = Bundle(url: newApp)?.infoDictionary
             guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier,
                   info?["CFBundleShortVersionString"] as? String == update.version else {
@@ -81,6 +83,16 @@ enum Updater {
                                  on os: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> Bool {
         let p = minimum.split(separator: ".").map { Int($0) ?? 0 } + [0, 0, 0]
         return (os.majorVersion, os.minorVersion, os.patchVersion) >= (p[0], p[1], p[2])
+    }
+
+    /// The app in an unpacked update: Cicada.app, Snart.app, or the only .app there.
+    nonisolated static func unpackedApp(in folder: URL) -> URL? {
+        let fm = FileManager.default
+        for name in ["Cicada.app", "Snart.app"] where fm.fileExists(atPath: folder.appendingPathComponent(name).path) {
+            return folder.appendingPathComponent(name)
+        }
+        let apps = (try? fm.contentsOfDirectory(atPath: folder.path))?.filter { $0.hasSuffix(".app") } ?? []
+        return apps.count == 1 ? folder.appendingPathComponent(apps[0]) : nil
     }
 
     /// The hash listed for `name` in a `shasum -a 256` file.

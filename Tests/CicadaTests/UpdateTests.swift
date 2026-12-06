@@ -11,6 +11,21 @@ import Testing
         #expect(!UpdateChecker.isNewer("2.0.0", than: "2.0.0"))
     }
 
+    /// 0.2.3's update failed on its own release: the zip held Snart.app, the updater wanted Cicada.app.
+    @Test func theUnpackedAppIsFoundWhateverItsName() throws {
+        let fm = FileManager.default
+        for names in [["Cicada.app"], ["Snart.app"], ["Other.app"]] {
+            let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            for n in names { try fm.createDirectory(at: dir.appendingPathComponent(n), withIntermediateDirectories: true) }
+            #expect(Updater.unpackedApp(in: dir)?.lastPathComponent == names[0])
+            try? fm.removeItem(at: dir)
+        }
+        let two = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        for n in ["A.app", "B.app"] { try fm.createDirectory(at: two.appendingPathComponent(n), withIntermediateDirectories: true) }
+        #expect(Updater.unpackedApp(in: two) == nil)
+        try? fm.removeItem(at: two)
+    }
+
     @Test func checksumIsFoundByName() {
         let file = Data("""
             AAA111  Cicada-2.1.0-macOS-AppleSilicon.dmg

@@ -2,7 +2,8 @@
 # Based on Cicada (https://github.com/wquguru/cicada), Apache License 2.0.
 # Modified by CognivexAI, 2026.
 # Builds the release app and packages it in build/:
-#   Snart-<version>-macOS-AppleSilicon.dmg/.zip    Apple silicon (arm64)
+#   Snart-<version>-macOS-AppleSilicon.dmg         Apple silicon (arm64), what people download
+#   Cicada-<version>-macOS-AppleSilicon.zip        the same app for the in-app updater
 #   checksums.txt                                  SHA-256 of all packaged files
 # Set ARCH=x86_64 for an Intel build; Apple silicon by default (on-device recognition needs it).
 # With SIGN_IDENTITY (a Developer ID Application identity) the app and DMG are signed and then
@@ -76,9 +77,17 @@ for A in $ARCHS; do
 done
 
 rm -f build/notary.json
-# Snart 0.1 only looks for Cicada-<v>-macOS-….zip in a release: the same zip under that name too,
-# so people on 0.1 are offered the update in the app.
-for z in build/Snart-*-macOS-*.zip; do cp "$z" "build/Cicada-${z#build/Snart-}"; done
-(cd build && shasum -a 256 Snart-*.dmg Snart-*.zip Cicada-*.zip > checksums.txt)
+# The in-app update is one zip, Cicada-<v>-macOS-….zip holding Cicada.app: Snart 0.1 only looks
+# for that file name, and every updater up to 0.2.3 unpacks "Cicada.app" (a Snart.app inside made
+# them all fail). It is moved in under the installed app's own name, so it stays Snart.app. No
+# Snart-….zip beside it: 0.2.x took whichever came first. People download the DMG.
+for z in build/Snart-*-macOS-*.zip; do
+  rm -rf build/upd && mkdir -p build/upd
+  ditto -x -k "$z" build/upd
+  mv build/upd/Snart.app build/upd/Cicada.app
+  ditto -c -k --keepParent build/upd/Cicada.app "build/Cicada-${z#build/Snart-}"
+  rm -rf build/upd "$z"
+done
+(cd build && shasum -a 256 Snart-*.dmg Cicada-*.zip > checksums.txt)
 echo "Packaged:"
-ls -1 build/Snart-*.dmg build/Snart-*.zip build/Cicada-*.zip build/checksums.txt
+ls -1 build/Snart-*.dmg build/Cicada-*.zip build/checksums.txt
