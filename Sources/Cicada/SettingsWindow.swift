@@ -420,12 +420,23 @@ struct TestResultView: View {
 
 // MARK: - Settings window
 
+/// Settings' yellow button makes it small instead of sending it to the Dock (⌘M too).
+final class SettingsNSWindow: NSWindow {
+    var onMiniaturize: (() -> Void)?
+    override func miniaturize(_ sender: Any?) {
+        if let onMiniaturize { onMiniaturize() } else { super.miniaturize(sender) }
+    }
+    override func performMiniaturize(_ sender: Any?) { miniaturize(sender) }
+}
+
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
     @ObservedObject var installer: VirtualMicInstaller
 
     static let defaultSize = NSSize(width: 720, height: 600)
+    /// The yellow button's size (`SettingsNSWindow`): smaller, the page scrolls.
+    static let compactSize = NSSize(width: 600, height: 480)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -433,7 +444,7 @@ struct SettingsView: View {
             // Maximized, the cards stop at a readable width instead of stretching across the screen.
             ScrollView { page.frame(maxWidth: 760).frame(maxWidth: .infinity, alignment: .leading) }
         }
-        .frame(minWidth: Self.defaultSize.width, maxWidth: .infinity, minHeight: Self.defaultSize.height, maxHeight: .infinity)
+        .frame(minWidth: Self.compactSize.width, maxWidth: .infinity, minHeight: Self.compactSize.height, maxHeight: .infinity)
         // The bubble's glass, so settings read as part of the same app; under the title bar too.
         .background(DropBackground(radius: 0).ignoresSafeArea())
     }

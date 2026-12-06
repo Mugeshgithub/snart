@@ -3252,12 +3252,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func showSettingsWindow() {
         popover.performClose(nil)
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.defaultSize),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                             backing: .buffered, defer: false)
-            // Bigger on demand, never smaller than the pages are laid out for; green zooms, no full-screen Space.
-            w.contentMinSize = SettingsView.defaultSize
+            let w = SettingsNSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.defaultSize),
+                                     styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                     backing: .buffered, defer: false)
+            // Three sizes and nothing between, as the user asked: the edges don't drag. Yellow
+            // switches normal ⇄ small (never into the Dock), green normal ⇄ the whole screen.
             w.collectionBehavior.insert(.fullScreenNone)
+            w.onMiniaturize = { [weak self, weak w] in
+                guard let self, let w else { return }
+                self.sizeSettings(w, to: Self.settingsSize(w) == SettingsView.compactSize ? SettingsView.defaultSize : SettingsView.compactSize)
+            }
             w.title = "Snart Settings"
             w.isOpaque = false
             w.backgroundColor = .clear
@@ -3266,8 +3270,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             w.isReleasedWhenClosed = false
             w.delegate = self
             let host = NSHostingView(rootView: SettingsView(model: model, settings: model.settings, installer: model.installer))
-            // The pages' own minimum holds the window: dragged smaller, it had shrunk to a dot.
-            host.sizingOptions = [.minSize]
+            // The window alone decides its size: by default the hosting view sets min and max from
+            // the pages, which let it be dragged to any size (and, before, down to a dot).
+            host.sizingOptions = []
             w.contentView = host
             w.center()
             w.setFrameAutosaveName("LiveSubsSettings")
@@ -3275,14 +3280,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
         // Each opening starts at the default size, where it was last placed.
         if let w = settingsWindow, !w.isVisible, !w.isMiniaturized {
-            let top = w.frame.maxY
-            w.setContentSize(SettingsView.defaultSize)
-            w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: top))
+            sizeSettings(w, to: SettingsView.defaultSize, animate: false)
         }
         model.refreshOutputs()
         NSApp.setActivationPolicy(.regular)
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    private static func settingsSize(_ w: NSWindow) -> NSSize {
+        let s = w.contentRect(forFrameRect: w.frame).size
+        return NSSize(width: s.width.rounded(), height: s.height.rounded())
+    }
+
+    /// Settings at one of its sizes (nil: the whole screen), its top left kept and on screen.
+    /// Held there by `windowWillResize`: the edges don't drag.
+    private func sizeSettings(_ w: NSWindow, to content: NSSize?, animate: Bool = true) {
+        guard let screen = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var frame = screen
+        if let content {
+            let size = w.frameRect(forContentRect: NSRect(origin: .zero, size: content)).size
+            let x = min(max(w.frame.minX, screen.minX), screen.maxX - size.width)
+            let top = min(max(w.frame.maxY, screen.minY + size.height), screen.maxY)
+            frame = NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
+        }
+        w.setFrame(frame, display: true, animate: animate)
+    }
+
+    /// Dragging Settings' edges keeps its size. Min and max sizes don't hold it: the hosting view
+    /// resets them; this is asked on every drag and never for the buttons' own `setFrame`.
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        sender === settingsWindow ? sender.frame.size : frameSize
+    }
+
+    /// Settings' green button: the default size ⇄ the whole screen.
+    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+        guard window === settingsWindow else { return true }
+        sizeSettings(window, to: Self.settingsSize(window) == SettingsView.defaultSize ? nil : SettingsView.defaultSize)
+        return false
     }
 
     func showOnboarding() {
