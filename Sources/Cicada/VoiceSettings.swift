@@ -37,7 +37,10 @@ struct VoiceSettings: View {
                 }
                 SettingsRow(title: "Hold to talk") { ShortcutField(model: model, role: .talk) }
                 // Where the translated voice goes: Snart's own virtual mic unless changed here.
-                SettingsRow(title: "Voice goes to", detail: "Your call app's mic must be this too") {
+                SettingsRow(title: "Voice goes to", detail: macMicDetail) {
+                    if !macMicMatches {
+                        SoftButton("Switch") { model.switchSystemMic() }
+                    }
                     PillMenu(value: outputName, options: [("", automaticOutput)] + model.outputs.filter(\.isVirtualMic).map { ($0.uid, $0.name) }) {
                         settings.speakOutput = $0
                         model.applySystemMic()
@@ -86,6 +89,18 @@ struct VoiceSettings: View {
     }
     private var outputName: String {
         model.outputs.first { !settings.speakOutput.isEmpty && $0.uid == settings.speakOutput }?.name ?? automaticOutput
+    }
+
+    /// The Mac's mic is what a call in the browser hears: it must be the device the voice goes to.
+    /// Re-read on each redraw (the model polls the system mic, so a change shows within seconds).
+    private var macMicMatches: Bool {
+        guard let voice = model.speak.outputDevice() else { return true }
+        return AudioDevices.defaultInput?.uid == voice.uid
+    }
+    private var macMicDetail: String {
+        guard let voice = model.speak.outputDevice() else { return "Your call app's mic must be this too" }
+        if macMicMatches { return "Your Mac's mic is \(voice.name) too. In Chrome, check the mic icon in the address bar" }
+        return "Your Mac's mic is \(AudioDevices.defaultInput?.name ?? "something else"), so the call won't hear you"
     }
 
     static let pauses: [(Double, String)] = [(0.8, "Short (0.8 s)"), (1.6, "Normal (1.6 s)"), (2.5, "Long (2.5 s)")]
