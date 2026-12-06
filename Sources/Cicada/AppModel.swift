@@ -3172,6 +3172,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
         menu.addItem(.separator())
         add("Try a sentence…") { [weak self] in self?.model.openSettings(.voice); self?.model.speakTestShown = true }
+        add(model.updates.update.map { "Install \($0.version) and Reopen" } ?? "Check for Updates…") { [weak self] in
+            guard let model = self?.model else { return }
+            if model.updates.update != nil { model.updates.install(model: model) } else { model.updates.checkNow(); model.openSettings(.records) }
+        }
         add("Settings…", ",") { [weak self] in self?.model.openSettings(.ai) }
         add("Setup…") { [weak self] in self?.model.onboardingStep = 1; self?.showOnboarding() }
         add("Past meetings") { [weak self] in self?.showMainWindow() }
