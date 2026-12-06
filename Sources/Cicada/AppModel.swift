@@ -504,7 +504,8 @@ final class AppModel: ObservableObject {
         }
 
         let began: () -> Void = { [weak self] in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressBegan() } }
+            // Paused: nothing goes into the call by voice (typing still does, on purpose).
+            DispatchQueue.main.async { MainActor.assumeIsolated { if self?.paused != true { self?.speak.pressBegan() } } }
         }
         let ended: () -> Void = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.speak.pressEnded() } }
@@ -841,6 +842,7 @@ final class AppModel: ObservableObject {
             debugLog("mic auto-on: user started listening")
         }
         lastCallID = nil
+        heardBeforePause = false
         let session = store.begin()
         diagnostics.begin()
         speakers.reset()
@@ -910,7 +912,9 @@ final class AppModel: ObservableObject {
         }
         // Read the whole meeting for names once more (the id outlives store.end).
         let ended = store.liveID
-        store.end(at: endedAt, heardSpeech: listen.heardSpeech)
+        // A pause stopped the engine once already, which forgot what it heard before.
+        store.end(at: endedAt, heardSpeech: listen.heardSpeech || heardBeforePause)
+        heardBeforePause = false
         lastCallID = ended
         if settings.speakerVoices, let ended { speakerNamer.guess(ended, force: true) }
         notes.finish()
@@ -928,11 +932,20 @@ final class AppModel: ObservableObject {
     /// The call just ended: its transcript stays in the bubble until the next Start.
     @Published var lastCallID: String?
 
+    /// Speech heard before a pause: stopping the engine resets its own flag (see `stop`).
+    private var heardBeforePause = false
+
     func pause() {
         guard listen.isRunning, !paused else { return }
         paused = true
         endAsked = false
+        heardBeforePause = heardBeforePause || listen.heardSpeech
         readAloud.stop()
+        if let held = heldJoin {
+            heldJoin = nil
+            appendHeard(held.seg, t: held.t, translation: held.translation)
+        }
+        overlay.hide()
         // Not ended by a silence the user chose.
         endWatch = nil
         setEnding(nil)
@@ -945,11 +958,15 @@ final class AppModel: ObservableObject {
 
     func resume() {
         guard paused, store.liveID != nil, !accountBlocksStart(byUser: true) else { return }
-        paused = false
+        endAsked = false
         listen.start()
-        if listen.isRunning, settings.hearsBoth { startRoomSide() }
-        if listen.isRunning { startLive() }
+        // Couldn't listen again: still paused, the call still open (End call closes it).
+        guard listen.isRunning else { debugLog("call: resume failed, still paused"); refresh(); return }
+        paused = false
+        if settings.hearsBoth { startRoomSide() }
+        startLive()
         endWatch = MeetingEndWatch(config: endConfig, start: Date())
+        showDisplay(force: true)
         debugLog("call: resumed")
         refresh()
     }
@@ -961,6 +978,8 @@ final class AppModel: ObservableObject {
     var startNeedsConfirm: Bool { SnartAccount.routes && !UserDefaults.standard.bool(forKey: Self.startNoAskKey) }
 
     func requestStart() {
+        // A paused call was started (and confirmed) already: it just goes on.
+        if paused { resume(); return }
         guard !listen.isRunning, !accountBlocksStart(byUser: true) else { return }
         // Setup closed before picking Free, Pro or own keys: nothing could translate, so back to
         // its plan step instead of a meeting that hears and says nothing.
@@ -3096,7 +3115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     /// Quitting ends the meeting being recorded: ask first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !model.updates.installing, model.running, let id = model.store.liveID, !(model.store.session(id)?.lines.isEmpty ?? true) else { return .terminateNow }
+        guard !model.updates.installing, model.running || model.paused, let id = model.store.liveID, !(model.store.session(id)?.lines.isEmpty ?? true) else { return .terminateNow }
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = L("正在记录会议")

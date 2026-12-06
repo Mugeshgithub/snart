@@ -770,6 +770,8 @@ struct SettingsView: View {
 
     private var records: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // First: the version and its update button, in sight when Check for Updates opens here.
+            AppRows(updates: model.updates, loginItem: model.loginItem, model: model)
             SettingsCard {
                 SettingsRow(title: L("保存会议录音"), detail: L("只存在这台 Mac 上")) {
                     Toggle("保存会议录音", isOn: $settings.recordAudio)
@@ -834,7 +836,6 @@ struct SettingsView: View {
                     }
                 }
             }
-            AppRows(updates: model.updates, loginItem: model.loginItem, model: model)
         }
         .sheet(isPresented: $model.speakerLibraryShown) {
             SpeakerLibraryView(model: model)

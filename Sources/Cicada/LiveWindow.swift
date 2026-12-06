@@ -101,6 +101,8 @@ final class LiveWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide() { panel?.orderOut(nil) }
+    /// Keys for the bubble's text field, without bringing the app forward (the call stays in front).
+    func takeKeys() { panel?.makeKey() }
 
     /// Debug (`liveCapturable`): let `screencapture -l` see it, to check the glass as drawn.
     func setCapturable(_ on: Bool) { panel?.sharingType = on ? .readOnly : .none }
@@ -701,6 +703,7 @@ struct LiveView: View {
             if callOpen, settings.speakEnabled {
                 Button {
                     typing = true
+                    model.liveWindow.takeKeys()
                     typingFocused = true
                 } label: {
                     Image(systemName: "keyboard").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
@@ -788,7 +791,7 @@ struct LiveView: View {
             if model.liveOn {
                 return model.liveMine.isEmpty ? "Live: just talk, they hear you in \(theirName)" : model.liveMine
             }
-            if model.paused { return "Paused. Press ▶ to go on" }
+            if model.paused { return "Paused" }
             // The room mic and hands-free share your microphone: in-person mode pauses hands-free.
             if settings.speakHandsFree, settings.hearsRoom, running {
                 return "Hands-free is paused: In-person mode uses the mic. Hold right ⌥"

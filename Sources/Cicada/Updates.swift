@@ -108,7 +108,7 @@ final class Updates: ObservableObject {
     /// If installing can't be done, says why and opens the release page.
     func install(model: AppModel) {
         guard let update, progress == nil else { return }
-        if model.running, let id = model.store.liveID, !(model.store.session(id)?.lines.isEmpty ?? true) {
+        if model.running || model.paused, let id = model.store.liveID, !(model.store.session(id)?.lines.isEmpty ?? true) {
             NSApp.activate()
             let alert = NSAlert()
             alert.messageText = L("正在记录会议")

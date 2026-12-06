@@ -125,7 +125,7 @@ extension AppModel {
             }
             guard let self else { return }
             self.accountStopping = false
-            if self.listen.isRunning {
+            if self.listen.isRunning || self.paused {
                 debugLog("snart: meeting stopped (\(notice))")
                 self.stop()
             }

@@ -143,7 +143,7 @@ final class AppMenu: NSObject, NSMenuItemValidation {
         case #selector(stopImport):
             return model.importer.busy
         case #selector(toggleRecording):
-            item.title = model.running ? L("停止记录") : L("开始记录")
+            item.title = model.running || model.paused ? L("停止记录") : L("开始记录")
             return true
         case #selector(updateNotes):
             return model.store.liveID != nil && model.ling.hasKey && model.notes.state != .updating
@@ -187,9 +187,9 @@ final class AppMenu: NSObject, NSMenuItemValidation {
     @objc private func checkUpdates() {
         guard let model else { return }
         if model.updates.update != nil { model.updates.install(model: model); return }
-        // The answer shows on the panel's version line, as for a check made there (no alert).
+        // The answer shows on Settings › General's Version row, its first card.
         model.updates.checkNow()
-        model.openPanel?()
+        model.openSettings(.records)
     }
 
     @objc private func openWebsite() { NSWorkspace.shared.open(AboutPanel.website) }
@@ -206,7 +206,7 @@ final class AppMenu: NSObject, NSMenuItemValidation {
 
     @objc private func toggleRecording() {
         guard let model else { return }
-        model.setRunning(!model.running)
+        model.setRunning(!(model.running || model.paused))
     }
 
     @objc private func updateNotes() { model?.notes.updateNow() }
