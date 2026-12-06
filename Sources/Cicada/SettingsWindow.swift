@@ -425,12 +425,15 @@ struct SettingsView: View {
     @ObservedObject var settings: AppSettings
     @ObservedObject var installer: VirtualMicInstaller
 
+    static let defaultSize = NSSize(width: 720, height: 600)
+
     var body: some View {
         HStack(spacing: 0) {
             sidebar.frame(width: 190)
-            ScrollView { page }
+            // Maximized, the cards stop at a readable width instead of stretching across the screen.
+            ScrollView { page.frame(maxWidth: 760).frame(maxWidth: .infinity, alignment: .leading) }
         }
-        .frame(width: 720, height: 600)
+        .frame(minWidth: Self.defaultSize.width, maxWidth: .infinity, minHeight: Self.defaultSize.height, maxHeight: .infinity)
         // The bubble's glass, so settings read as part of the same app; under the title bar too.
         .background(DropBackground(radius: 0).ignoresSafeArea())
     }

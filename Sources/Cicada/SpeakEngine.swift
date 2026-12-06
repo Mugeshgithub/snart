@@ -720,7 +720,9 @@ final class SpeakEngine {
             defer { pressSamples = [] }
             return pressSamples
         }
-        let measure = PressSpeech.measure(samples)
+        // Hands-free: counted against the line that started the sentence (-48 dBFS), not the talk key's
+        // -44: the echo-cancelled mic is quieter, and real sentences went unsent with 0.3 s "voiced".
+        let measure = PressSpeech.measure(samples, lowest: pressHandsFree ? HandsFreeDetector.Tuning.standard.lowest : PressSpeech.lowest)
         let spoken = measure.spoken
         debugLog("speak: press of \(String(format: "%.1f", Double(samples.count) / 16_000)) s, \(measure.summary)")
         guard samples.count >= 16_000 / 4 else { return (nil, spoken, measure.voiced) }
@@ -934,6 +936,45 @@ final class SpeakEngine {
             if phase == .speaking { phase = .idle }
             onLive?(.idle, text, translated)
         }
+    }
+
+    /// A line typed in the bubble, sent as a spoken one would be after recognition: translated, then
+    /// said in their language in your voice. False while a sentence is already on its way.
+    @discardableResult
+    func sayTyped(_ typed: String) -> Bool {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, phase == .idle else { return false }
+        let from = settings.speakFromLang.code
+        let to = targetCode
+        let trace = TranslateTrace()
+        let route = route?(to) ?? .system(nil)
+        if case .stream = route, let device = outputDevice() { configureOutput(format: Self.streamFormat, device: device); try? out.start() }
+        let sentAt = Date()
+        phase = .translating
+        onLive?(.translating, text, "")
+        Task {
+            // Never the untranslated original into the call, as for a spoken sentence.
+            guard let translated = await translate?(text, from, to, trace) else {
+                debugLog("speak: typed line not translated, nothing sent")
+                phase = .idle
+                onLive?(.idle, text, L("这句没翻译成 · 没有说出去"))
+                return
+            }
+            guard outputDevice() != nil else {
+                phase = .idle
+                onLive?(.idle, text, L("没有虚拟麦克风 · 没有说出去"))
+                return
+            }
+            contentLog("TYPED [\(from)→\(to)] via=\(trace.via) \(text) => \(translated)")
+            debugLog("speak: typed line via=\(trace.via) translate \(String(format: "%.2f", Date().timeIntervalSince(sentAt))) s")
+            onUtterance?(text, translated, from, to, Date().timeIntervalSince(sentAt))
+            phase = .speaking
+            onLive?(.speaking, text, translated)
+            await speak(translated, language: to, route: route)
+            if phase == .speaking { phase = .idle }
+            onLive?(.idle, text, translated)
+        }
+        return true
     }
 
     // MARK: Voice output
@@ -1285,6 +1326,8 @@ final class SpeechWriter: NSObject, AVSpeechSynthesizerDelegate, @unchecked Send
 enum PressSpeech {
     static let frame = 480
     static let needed = 0.3
+    /// The line's floor for a press of the talk key (-44 dBFS).
+    static let lowest: Float = 0.0063
 
     /// Nothing but fillers (嗯, 啊, um, hmm…), whatever the punctuation.
     static func filler(_ text: String) -> Bool {
@@ -1313,7 +1356,7 @@ enum PressSpeech {
 
     static func spoken(_ samples: [Int16]) -> Bool { measure(samples).spoken }
 
-    static func measure(_ samples: [Int16]) -> Measure {
+    static func measure(_ samples: [Int16], lowest: Float = PressSpeech.lowest) -> Measure {
         guard samples.count >= frame else { return Measure(voiced: 0, floor: 0, line: 0) }
         var levels: [Float] = []
         var i = 0
@@ -1326,7 +1369,7 @@ enum PressSpeech {
         // A press can be speech from end to end: its quietest tenth is the room only when it has
         // pauses, so the line stops at -36 dBFS, which a voice into the mic clears anyway.
         let floor = levels.sorted()[levels.count / 10]
-        let line = min(0.016, max(0.0063, floor * 3))
+        let line = min(0.016, max(lowest, floor * 3))
         let voiced = Double(levels.filter { $0 >= line }.count) * Double(frame) / 16_000
         return Measure(voiced: voiced, floor: floor, line: line)
     }

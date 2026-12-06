@@ -826,6 +826,8 @@ final class AppModel: ObservableObject {
     /// listening began. Starting by itself (launch, a meeting app's call) waits for the first words.
     func start(byUser: Bool = false) {
         guard !listen.isRunning else { return }
+        // A paused call goes on where it stopped, in the same transcript.
+        if paused { resume(); return }
         // Out of minutes: say so in the bubble instead of starting a meeting that stops at once.
         guard !accountBlocksStart(byUser: byUser) else { return }
         startAsked = false
@@ -838,6 +840,7 @@ final class AppModel: ObservableObject {
             micAutoOpened = true
             debugLog("mic auto-on: user started listening")
         }
+        lastCallID = nil
         let session = store.begin()
         diagnostics.begin()
         speakers.reset()
@@ -888,6 +891,7 @@ final class AppModel: ObservableObject {
 
     /// `endedAt`: when a meeting that ends by itself really ended (see `autoEnd`).
     func stop(endedAt: Date? = nil) {
+        paused = false
         account.listeningStopped()
         readAloud.stop()
         autoEnded = false
@@ -907,6 +911,7 @@ final class AppModel: ObservableObject {
         // Read the whole meeting for names once more (the id outlives store.end).
         let ended = store.liveID
         store.end(at: endedAt, heardSpeech: listen.heardSpeech)
+        lastCallID = ended
         if settings.speakerVoices, let ended { speakerNamer.guess(ended, force: true) }
         notes.finish()
         if let ended { folderExport.ended(ended) }
@@ -916,6 +921,38 @@ final class AppModel: ObservableObject {
     }
 
     func setRunning(_ on: Bool) { on ? requestStart() : requestStop() }
+
+    /// Paused: the call stays open (its transcript in the bubble, typing still goes out) but nothing
+    /// is heard or spoken, so the account's meeting ends after its grace and minutes stop with it.
+    @Published private(set) var paused = false
+    /// The call just ended: its transcript stays in the bubble until the next Start.
+    @Published var lastCallID: String?
+
+    func pause() {
+        guard listen.isRunning, !paused else { return }
+        paused = true
+        endAsked = false
+        readAloud.stop()
+        // Not ended by a silence the user chose.
+        endWatch = nil
+        setEnding(nil)
+        stopLive()
+        stopRoomSide()
+        listen.stop()
+        debugLog("call: paused")
+        refresh()
+    }
+
+    func resume() {
+        guard paused, store.liveID != nil, !accountBlocksStart(byUser: true) else { return }
+        paused = false
+        listen.start()
+        if listen.isRunning, settings.hearsBoth { startRoomSide() }
+        if listen.isRunning { startLive() }
+        endWatch = MeetingEndWatch(config: endConfig, start: Date())
+        debugLog("call: resumed")
+        refresh()
+    }
 
     /// Signed in to a Snart plan, Start asks first ("Start the call? … 47 min left"): minutes count
     /// from Start until End call, so a stray click mustn't spend them. Own keys spend no minutes.
@@ -955,7 +992,7 @@ final class AppModel: ObservableObject {
     @Published var endAsked = false
 
     func requestStop() {
-        guard listen.isRunning, let id = store.liveID, let s = store.session(id), !s.lines.isEmpty else { stop(); return }
+        guard listen.isRunning || paused, let id = store.liveID, let s = store.session(id), !s.lines.isEmpty else { stop(); return }
         liveWindow.show()
         endAsked = true
     }
@@ -3129,7 +3166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             guard let self else { return }
             if self.model.liveWindow.isVisible { self.model.liveWindow.hide() } else { self.model.liveWindow.show() }
         }
-        add(model.running ? "Pause Snart" : "Start Snart") { [weak self] in self?.model.setRunning(!(self?.model.running ?? true)) }
+        add(model.running ? "Pause" : model.paused ? "Resume" : "Start Snart") { [weak self] in
+            guard let model = self?.model else { return }
+            if model.running { model.pause() } else { model.setRunning(true) }
+        }
         menu.addItem(.separator())
         add("Try a sentence…") { [weak self] in self?.model.openSettings(.voice); self?.model.speakTestShown = true }
         add("Settings…", ",") { [weak self] in self?.model.openSettings(.ai) }
@@ -3189,9 +3229,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     func showSettingsWindow() {
         popover.performClose(nil)
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 600),
-                             styleMask: [.titled, .closable, .fullSizeContentView],
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.defaultSize),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                              backing: .buffered, defer: false)
+            // Bigger on demand, never smaller than the pages are laid out for; green zooms, no full-screen Space.
+            w.contentMinSize = SettingsView.defaultSize
+            w.collectionBehavior.insert(.fullScreenNone)
             w.title = "Snart Settings"
             w.isOpaque = false
             w.backgroundColor = .clear
@@ -3199,10 +3242,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             w.titleVisibility = .hidden
             w.isReleasedWhenClosed = false
             w.delegate = self
-            w.contentView = NSHostingView(rootView: SettingsView(model: model, settings: model.settings, installer: model.installer))
+            let host = NSHostingView(rootView: SettingsView(model: model, settings: model.settings, installer: model.installer))
+            // The pages' own minimum holds the window: dragged smaller, it had shrunk to a dot.
+            host.sizingOptions = [.minSize]
+            w.contentView = host
             w.center()
             w.setFrameAutosaveName("LiveSubsSettings")
             settingsWindow = w
+        }
+        // Each opening starts at the default size, where it was last placed.
+        if let w = settingsWindow, !w.isVisible, !w.isMiniaturized {
+            let top = w.frame.maxY
+            w.setContentSize(SettingsView.defaultSize)
+            w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: top))
         }
         model.refreshOutputs()
         NSApp.setActivationPolicy(.regular)

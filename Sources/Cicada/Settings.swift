@@ -318,7 +318,8 @@ final class AppSettings: ObservableObject {
         speakConfirmed = defaults.object(forKey: "speakConfirmed") as? Bool ?? defaults.bool(forKey: "speakEnabled")
         speakFrom = defaults.string(forKey: "speakFrom")
             ?? speakLocale(forLanguage: Cicada.myLanguage(systemLanguages: Locale.preferredLanguages))
-        speakHandsFree = defaults.bool(forKey: "speakHandsFree")
+        // On from the start: just talking is how a call goes; the talk key is the other choice.
+        speakHandsFree = defaults.object(forKey: "speakHandsFree") as? Bool ?? true
         readAloud = defaults.bool(forKey: "readAloud")
         liveMode = defaults.bool(forKey: "liveMode")
         handsFreePause = [0.8, 1.6, 2.5].contains(defaults.double(forKey: "handsFreePause")) ? defaults.double(forKey: "handsFreePause") : 1.6

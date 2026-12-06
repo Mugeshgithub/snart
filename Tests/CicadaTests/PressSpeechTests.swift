@@ -27,6 +27,14 @@ import Testing
         #expect(PressSpeech.spoken(press(quiet: 0.4, noise: 0.002, seconds: 1, level: 0.008)))
     }
 
+    /// Hands-free's echo-cancelled mic: a voice at -46 dBFS over a near-silent floor (the log of
+    /// 2026-12-06: "voice began", then 0.3 s voiced and nothing sent) counts against -48, not -44.
+    @Test func aHandsFreeSentenceCountsAgainstItsOwnLine() {
+        let quiet = press(quiet: 0.5, noise: 0.00005, seconds: 2, level: 0.005)
+        #expect(PressSpeech.measure(quiet).voiced < 0.3)
+        #expect(PressSpeech.measure(quiet, lowest: HandsFreeDetector.Tuning.standard.lowest).voiced >= SpeakEngine.handsFreeVoiced)
+    }
+
     @Test func aClickIsNotASentence() {
         #expect(!PressSpeech.spoken(press(quiet: 2, noise: 0.003, seconds: 0.1, level: 0.2)))
     }

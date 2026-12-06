@@ -164,15 +164,23 @@ struct LiveView: View {
     @State private var dontAskStart = false
     /// Large: following the newest line, or reading back (`TranscriptFollow`).
     @State private var follow = TranscriptFollow()
+    /// The talk line as a text field: what you type goes out in their language, in your voice.
+    @State private var typing = false
+    @State private var typed = ""
+    @FocusState private var typingFocused: Bool
 
     private var size: BubbleSize { model.bubbleSize }
     private func setSize(_ s: BubbleSize) { model.liveWindow.setSize(s) }
 
     private var session: Session? {
         if let preview = preview ?? model.bubblePreview { return Session(id: "preview", title: "", startedAt: Date().addingTimeInterval(-754), endedAt: nil, lines: preview, hasAudio: false) }
-        return store.session(store.liveID)
+        return store.session(store.liveID ?? model.lastCallID)
     }
     private var running: Bool { preview != nil || model.bubblePreview != nil || model.running }
+    /// A call open (running or paused): typed lines can join it.
+    private var callOpen: Bool { running || model.paused }
+    /// The transcript stays in sight when paused and after End call, until the next Start.
+    private var showsTranscript: Bool { callOpen || !(session?.lines.isEmpty ?? true) }
 
     var body: some View {
         if size == .mini { mini } else { full }
@@ -184,7 +192,7 @@ struct LiveView: View {
             if settings.speakEnabled, let strip = micStrip { strip }
             if let at = model.misheardAt, Date().timeIntervalSince(at) < 20 { misheardStrip }
             if let notice = model.accountNotice { accountStrip(notice) }
-            if showNotes { notesView } else if running { transcript } else { idle }
+            if showNotes { notesView } else if showsTranscript && !model.startAsked { transcript } else { idle }
             footer
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
@@ -304,7 +312,7 @@ struct LiveView: View {
         .background(DropBackground(radius: 22))
     }
 
-    private var idleLine: String { running ? "Snart is listening" : "Paused" }
+    private var idleLine: String { running ? "Snart is listening" : model.paused ? "Paused" : "Ready when you are" }
 
     /// The newest translated line: Live mode's caption, else the meeting's last line, else what is heard.
     private var miniLine: String {
@@ -414,7 +422,7 @@ struct LiveView: View {
                     // Large holds the whole meeting; Normal the latest stretch.
                     let lines = size == .large ? (session?.lines ?? []) : Array((session?.lines ?? []).suffix(80))
                     if lines.isEmpty && model.draft.src.isEmpty {
-                        Text(verbatim: "Snart is listening").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
+                        Text(verbatim: model.paused ? "Paused" : "Snart is listening").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                             .frame(maxWidth: .infinity, alignment: .center).padding(.top, 18)
                     }
                     ForEach(lines) { line in row(line) }
@@ -633,7 +641,7 @@ struct LiveView: View {
 
     @ViewBuilder
     private var footer: some View {
-        if model.endAsked && running { endConfirm } else { talkRow }
+        if model.endAsked && callOpen { endConfirm } else { talkRow }
     }
 
     /// "End meeting?" in place of the talk line: keeping going is the easy, default answer.
@@ -664,49 +672,98 @@ struct LiveView: View {
 
     private var talkRow: some View {
         HStack(spacing: 8) {
-            talkMode
-            HStack(spacing: 6) {
-                Image(systemName: speakIcon).font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(model.speakPhase == .idle ? Palette.tertiary : Palette.accent)
-                Text(verbatim: speakLine).font(.system(size: 11))
-                    .foregroundStyle(model.speakPhase == .idle ? Palette.secondary : Palette.ink)
-                    .lineLimit(1).truncationMode(.head)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10).frame(height: 26)
-            .modifier(Bead())
+            if !typing { talkMode }
+            Group { if typing { typeField } else { speakPill } }
+                .padding(.horizontal, 10).frame(height: 26)
+                .modifier(Bead())
             if running {
-                Button {
-                    // Nothing said yet: nothing to lose, so no question.
-                    model.requestStop()
-                } label: {
-                    Image(systemName: "stop.fill").font(.system(size: 9)).foregroundStyle(.white)
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(Palette.ink.opacity(0.85)))
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Stop")
+                roundButton("pause.fill", help: "Pause. The call stays open") { model.pause() }
+            } else if model.paused {
+                roundButton("play.fill", help: "Resume", fill: Palette.accent) { model.setRunning(true) }
+            } else if showsTranscript {
+                roundButton("play.fill", help: "Start a new call", fill: Palette.accent) { model.setRunning(true) }
+            }
+            if callOpen {
+                // Nothing said yet: nothing to lose, so no question.
+                roundButton("stop.fill", help: "End call") { model.requestStop() }
             }
         }
+    }
+
+    private var speakPill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: speakIcon).font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(model.speakPhase == .idle ? Palette.tertiary : Palette.accent)
+            Text(verbatim: speakLine).font(.system(size: 11))
+                .foregroundStyle(model.speakPhase == .idle ? Palette.secondary : Palette.ink)
+                .lineLimit(1).truncationMode(.head)
+            Spacer(minLength: 0)
+            if callOpen, settings.speakEnabled {
+                Button {
+                    typing = true
+                    typingFocused = true
+                } label: {
+                    Image(systemName: "keyboard").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
+                        .frame(width: 18, height: 20).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Type instead. They hear it in \(theirName), in your voice")
+            }
+        }
+    }
+
+    /// Return sends and keeps the field for the next line; Escape or the cross goes back to talking.
+    private var typeField: some View {
+        HStack(spacing: 6) {
+            TextField("Type. They hear it in \(theirName)", text: $typed)
+                .textFieldStyle(.plain).font(.system(size: 11))
+                .focused($typingFocused)
+                .onSubmit {
+                    guard callOpen else { return }
+                    if model.speak.sayTyped(typed) { typed = "" }
+                    typingFocused = true
+                }
+                .onExitCommand { typing = false }
+            Button { typing = false } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
+                    .frame(width: 16, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Back to talking")
+        }
+        .onChange(of: callOpen) { _, open in if !open { typing = false } }
+    }
+
+    private func roundButton(_ icon: String, help: String, fill: Color = Palette.ink.opacity(0.85), action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 9)).foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(fill))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     /// How you talk, always in sight: hold the key, or hands-free (the mic stays open while
     /// listening, which is why it shows here and not only in settings).
     private var talkMode: some View {
+        // Hands-free first: the wave, moving while it listens (as Gemini's does), then the talk key.
         HStack(spacing: 1) {
-            modeButton("option", on: !settings.speakHandsFree, help: "Hold right ⌥ and talk") { settings.speakHandsFree = false }
-            modeButton("waveform", on: settings.speakHandsFree, help: "Just talk. Snart speaks when you pause.") {
+            modeButton("waveform", on: settings.speakHandsFree, live: settings.speakHandsFree && running,
+                       help: "Hands-free: just talk. Snart speaks when you pause.") {
                 settings.speakHandsFree = true
             }
+            modeButton("option", on: !settings.speakHandsFree, help: "Hold right ⌥ and talk") { settings.speakHandsFree = false }
         }
         .padding(2)
         .modifier(Bead())
     }
 
-    private func modeButton(_ icon: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
+    private func modeButton(_ icon: String, on: Bool, live: Bool = false, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 10, weight: .semibold))
+                .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: live)
                 .foregroundStyle(on ? Color.white : Palette.secondary)
                 .frame(width: 24, height: 22)
                 .background(Capsule().fill(on ? Palette.ink.opacity(0.85) : .clear))
@@ -718,7 +775,7 @@ struct LiveView: View {
 
     private var speakIcon: String {
         switch model.speakPhase {
-        case .idle: "option"
+        case .idle: settings.speakHandsFree ? "mic" : "option"
         case .listening: "mic.fill"
         case .translating: "ellipsis"
         case .speaking: "speaker.wave.2.fill"
@@ -731,14 +788,16 @@ struct LiveView: View {
             if model.liveOn {
                 return model.liveMine.isEmpty ? "Live: just talk, they hear you in \(theirName)" : model.liveMine
             }
+            if model.paused { return "Paused. Press ▶ to go on" }
             // The room mic and hands-free share your microphone: in-person mode pauses hands-free.
             if settings.speakHandsFree, settings.hearsRoom, running {
                 return "Hands-free is paused: In-person mode uses the mic. Hold right ⌥"
             }
+            // Short: the row also holds the switch and the buttons, and the pair is in the header.
             if settings.speakHandsFree {
-                return running ? "Just talk. They hear you in \(theirName)" : "Press Start, then just talk"
+                return running ? "Just talk" : "Press Start, then just talk"
             }
-            return "Hold right ⌥ and talk. They hear \(theirName)"
+            return "Hold right ⌥ and talk"
         case .listening: return model.liveSource.isEmpty ? "Go ahead, Snart is listening" : model.liveSource
         case .translating: return "Translating…"
         case .speaking: return model.liveTranslation.isEmpty ? "Speaking \(theirName)…" : model.liveTranslation
