@@ -3104,7 +3104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         model.systemMic.release()
     }
 
-    /// Dock icon or Finder: bring back what is open; the main window only when nothing is.
+    /// Dock icon or Finder: the bubble, and whatever else is open.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         // The bubble is the app: it always comes, with whatever else is open (Settings open used to
         // be all a click brought back, so the bubble seemed impossible to find).
