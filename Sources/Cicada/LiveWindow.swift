@@ -91,6 +91,15 @@ final class LiveWindowController: NSObject, NSWindowDelegate {
         if model?.bubbleSize != size { model?.bubbleSize = size }
     }
 
+    /// Dragging an edge stays within the size's limits. The panel's own min and max don't hold:
+    /// the hosting view resets them, which let the bubble be dragged down to a dot.
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        let screen = (sender.screen ?? NSScreen.main)?.visibleFrame ?? sender.frame
+        let (lo, hi) = frames.size.limits(screen: screen)
+        return NSSize(width: min(max(frameSize.width, lo.width), hi.width),
+                      height: min(max(frameSize.height, lo.height), hi.height))
+    }
+
     func windowDidMove(_ notification: Notification) { remember() }
     func windowDidResize(_ notification: Notification) { remember() }
 
@@ -220,7 +229,7 @@ struct LiveView: View {
             } else if low {
                 MinutesLeftPill(account: account)
             }
-            // Tight: five icons fit beside the pair and the clock at the narrowest bubble (300 pt).
+            // Tight: six icons fit beside the pair at the narrowest bubble (300 pt); the clock gives way.
             HStack(spacing: 0) {
                 // Their side read aloud to you, in your language, with the Mac's voice.
                 iconButton(settings.readAloud ? "speaker.wave.2.fill" : "speaker.slash",
@@ -233,10 +242,12 @@ struct LiveView: View {
                            help: showNotes ? "Back to the conversation" : "Meeting notes") {
                     withAnimation(.easeOut(duration: 0.15)) { showNotes.toggle() }
                 }
-                // One size button: it shows what a click does, larger from Normal, back from Large.
-                iconButton(size == .large ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                           help: size == .large ? "Smaller (⌃⌥M cycles all sizes)" : "Larger: the whole meeting (⌃⌥M cycles all sizes)") {
-                    setSize(size.toggled)
+                // Smaller and larger, one step each: Mini ⇄ Normal ⇄ Large (⌃⌥M cycles them too).
+                iconButton("minus", help: "Smaller (⌃⌥M cycles the sizes)", enabled: size.smaller != nil) {
+                    if let s = size.smaller { setSize(s) }
+                }
+                iconButton("plus", help: "Larger: the whole meeting (⌃⌥M cycles the sizes)", enabled: size.larger != nil) {
+                    if let s = size.larger { setSize(s) }
                 }
                 iconButton("gearshape", help: "Settings") { model.openSettings(.ai) }
                 iconButton("xmark", help: "Hide. Reopen it from the menu bar.") { close() }
@@ -296,7 +307,7 @@ struct LiveView: View {
                 direction
                 Spacer(minLength: 4)
                 HStack(spacing: 0) {
-                    iconButton("arrow.up.left.and.arrow.down.right", help: "Larger (⌃⌥M cycles the sizes)") { setSize(.normal) }
+                    iconButton("plus", help: "Larger (⌃⌥M cycles the sizes)") { setSize(.normal) }
                     iconButton("xmark", help: "Hide. Reopen it from the menu bar.") { close() }
                 }
             }
