@@ -22,8 +22,8 @@ enum BubbleSize: String, CaseIterable {
     /// A double-click on the header: Normal ⇄ Large (Mini opens to Normal).
     var toggled: BubbleSize { self == .normal ? .large : .normal }
 
-    /// Room for the pair, the controls and two lines of the newest translation.
-    static let miniSize = NSSize(width: 340, height: 96)
+    /// Room for the pair, the controls and the last two messages, up to two lines each.
+    static let miniSize = NSSize(width: 340, height: 132)
     static let normalSize = NSSize(width: 340, height: 214)
     static let largeSize = NSSize(width: 480, height: 600)
 
@@ -31,7 +31,8 @@ enum BubbleSize: String, CaseIterable {
     func limits(screen: NSRect) -> (min: NSSize, max: NSSize) {
         switch self {
         case .mini: return (Self.miniSize, Self.miniSize)
-        case .normal: return (NSSize(width: 300, height: 150), NSSize(width: 560, height: 640))
+        // Normal stays compact (dragged taller it had become a second Large); Large is for reading.
+        case .normal: return (NSSize(width: 300, height: 150), NSSize(width: 560, height: 360))
         case .large:
             // A real reading space at least (clearly bigger than Normal), about half the screen at most.
             let maxSize = NSSize(width: max(420, screen.width / 2), height: max(440, screen.height))

@@ -312,13 +312,24 @@ struct LiveView: View {
                 }
             }
             .frame(height: 22)
-            Text(verbatim: miniLine).font(.system(size: 13, design: .rounded))
-                .foregroundStyle(miniLine == idleLine ? Palette.tertiary : Palette.ink)
-                .lineLimit(2).truncationMode(.head)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .contentShape(Rectangle())
-                .onTapGesture { setSize(.normal) }
-                .help("Click to open")
+            VStack(alignment: .leading, spacing: 5) {
+                if miniMessages.isEmpty {
+                    Text(verbatim: idleLine).font(.system(size: 13, design: .rounded)).foregroundStyle(Palette.tertiary)
+                }
+                ForEach(Array(miniMessages.enumerated()), id: \.offset) { _, m in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: m.label).font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(m.me ? Palette.accent : Palette.tertiary)
+                            .frame(width: 24, alignment: .leading)
+                        Text(verbatim: m.text).font(.system(size: 13, design: .rounded)).foregroundStyle(Palette.ink)
+                            .lineLimit(2).truncationMode(.head)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(Rectangle())
+            .onTapGesture { setSize(.normal) }
+            .help("Click to open")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .frame(minWidth: 300, maxWidth: .infinity, minHeight: 80, maxHeight: .infinity)
@@ -327,12 +338,16 @@ struct LiveView: View {
 
     private var idleLine: String { running ? "Snart is listening" : model.paused ? "Paused" : "Ready when you are" }
 
-    /// The newest translated line: Live mode's caption, else the meeting's last line, else what is heard.
-    private var miniLine: String {
-        if model.liveOn, !model.liveCaption.dst.isEmpty { return model.liveCaption.dst }
-        if let last = session?.lines.last, let dst = last.dst, !dst.isEmpty { return dst }
-        if !model.draft.dst.isEmpty { return model.draft.dst }
-        return idleLine
+    /// Mini's two newest messages: the call's last lines, then what is being heard, newest last.
+    private var miniMessages: [(label: String, text: String, me: Bool)] {
+        var out: [(label: String, text: String, me: Bool)] = (session?.lines.suffix(2) ?? []).map { line in
+            let me = line.speaker == "me"
+            let text = (line.dst?.isEmpty == false ? line.dst : nil) ?? line.src
+            return (me ? "You" : line.srcLang.uppercased().prefix(2).description, text, me)
+        }
+        if model.liveOn, !model.liveCaption.dst.isEmpty { out.append((theirs, model.liveCaption.dst, false)) }
+        else if !model.draft.dst.isEmpty { out.append((theirs, model.draft.dst, false)) }
+        return Array(out.suffix(2))
     }
 
     private var mine: String { model.myCode.uppercased() }

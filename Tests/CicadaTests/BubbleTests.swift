@@ -17,8 +17,10 @@ import Testing
     }
 
     @Test func eachSizeHasItsLimits() {
-        #expect(BubbleSize.mini.limits(screen: screen).min == NSSize(width: 340, height: 96))
-        #expect(BubbleSize.mini.limits(screen: screen).max == NSSize(width: 340, height: 96))
+        #expect(BubbleSize.mini.limits(screen: screen).min == BubbleSize.miniSize)
+        #expect(BubbleSize.mini.limits(screen: screen).max == BubbleSize.miniSize)
+        // Normal can't be dragged into a second Large.
+        #expect(BubbleSize.normal.limits(screen: screen).max.height == 360)
         let large = BubbleSize.large.limits(screen: screen)
         #expect(large.min == NSSize(width: 420, height: 440))
         #expect(large.max.width == 720)
@@ -34,7 +36,8 @@ import Testing
         #expect(large.minY >= screen.minY)
         // Mini: the compact card at the same top-right corner.
         let mini = f.frame(for: .mini, from: normal, screen: screen)
-        #expect(mini == NSRect(x: normal.maxX - 340, y: normal.maxY - 96, width: 340, height: 96))
+        let m = BubbleSize.miniSize
+        #expect(mini == NSRect(x: normal.maxX - m.width, y: normal.maxY - m.height, width: m.width, height: m.height))
         // Back to Normal: its size, at the same corner.
         #expect(f.frame(for: .normal, from: mini, screen: screen) == normal)
         // On the left half the left edge stays put instead.
