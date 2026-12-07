@@ -857,15 +857,18 @@ final class SpeakEngine {
             }
             // Hands-free: a word or two is a noise Ming named (喂, 咳咳; the talk key is there for 好的),
             // and the meeting's own words are its echo.
+            // The echo check can wait up to 2.5 s for the meeting's line: it runs while the sentence is
+            // translated, and only what goes out waits for it (an echo's translation is thrown away).
             let short = EchoMatch.units(text).count < 3
-            var echo = false
-            if pressHandsFree, !text.isEmpty, !short { echo = await meetingSaid?(text, pressStarted, released) == true }
-            if pressHandsFree, !text.isEmpty, short || echo {
-                debugLog("hands-free: \(text.count) chars, \(short ? "too short" : "the meeting's own words"): nothing sent")
+            if pressHandsFree, !text.isEmpty, short {
+                debugLog("hands-free: \(text.count) chars, too short: nothing sent")
                 phase = .idle
                 onLive?(.idle, "", "")
                 return
             }
+            let meetingSaid = self.meetingSaid
+            let echoCheck: Task<Bool, Never>? = pressHandsFree && !text.isEmpty
+                ? Task { [text, pressStarted, released] in await meetingSaid?(text, pressStarted, released) == true } : nil
             // Ming answers recognition and translation together: its whole call counts as `recognize`.
             let textAt = Date()
             probe?.text = text
@@ -881,12 +884,19 @@ final class SpeakEngine {
             onLive?(.translating, text, "")
             // Never speak the untranslated original into the room: if translation
             // fails, say so on the bar and send nothing.
-            let result: String?
-            if let heard {
-                result = heard.translation
-            } else {
-                result = await translate?(text, from, to, trace)
+            let translate = self.translate
+            let translating = Task { [text] () -> String? in
+                if let heard { return heard.translation }
+                return await translate?(text, from, to, trace)
             }
+            if let echoCheck, await echoCheck.value {
+                debugLog("hands-free: \(text.count) chars, the meeting's own words: nothing sent")
+                phase = .idle
+                onLive?(.idle, "", "")
+                probe?.finish()
+                return
+            }
+            let result = await translating.value
             let translatedAt = Date()
             probe?.translation = result
             probe?.translatedAt = translatedAt
