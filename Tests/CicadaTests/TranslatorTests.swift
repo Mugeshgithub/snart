@@ -138,7 +138,8 @@ import Testing
 @Suite struct SpokenTamilTests {
     @Test func tamilEitherWayGetsTheSpokenStyle() {
         #expect(TranslationService.spokenStyle(from: "Tamil", target: "en").contains("Tanglish"))
-        #expect(TranslationService.spokenStyle(from: "English", target: "ta").contains("not formal written Tamil"))
+        #expect(TranslationService.spokenStyle(from: "English", target: "ta").contains("not formal written"))
+        #expect(TranslationService.spokenStyle(from: "English", target: "ta").contains("possible-ஆ"))
         #expect(TranslationService.spokenStyle(from: "French", target: "en").isEmpty)
     }
 }

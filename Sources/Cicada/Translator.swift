@@ -272,7 +272,12 @@ final class TranslationService {
             s += "\nThe speech is everyday spoken Tamil, often mixed with English words and whole English sentences (Tanglish), with colloquial forms and slang. Translate what the speaker means, naturally."
         }
         if target == "ta" {
-            s += "\nWrite Tamil the way people speak it in conversation, not formal written Tamil. Keep the English words people normally say in English (meeting, budget, client, deadline)."
+            // Calls showed "இது சாத்தியமா" for "is it possible" and "இப்போது": correct, and nobody talks like that.
+            s += "\nWrite Tamil the way people in Chennai talk on the phone (Tanglish), not formal written or literary Tamil. " +
+                "Use spoken forms (இப்போ, இல்ல, பண்ணு, கேக்குதா, வந்துட்டேன்), never written ones (இப்போது, இல்லை, செய், கேட்கிறதா). " +
+                "Keep in English the words people say in English: possible, actually, okay, try, work, update, phone, call, meeting, " +
+                "time, problem, sure, sorry, office, client, budget, deadline (with Tamil endings: possible-ஆ, try பண்ணு, work ஆகுது). " +
+                "Prefer the English word over a rare pure-Tamil one."
         }
         return s
     }
