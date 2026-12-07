@@ -1,3 +1,4 @@
+import Foundation
 @testable import Cicada
 import Testing
 
@@ -48,5 +49,24 @@ struct SpokenCleanupTests {
         #expect(p.contains("hesitation sounds"))
         #expect(p.contains("\"not\""))
         #expect(p.contains("sarcasm"))
+    }
+}
+
+struct VoiceModelTests {
+    // Multilingual v2 has no Vietnamese: Flash speaks it, everything else keeps the better clone.
+    @Test func vietnameseIsSpokenByFlash() {
+        #expect(ElevenLabs.model(for: "vi") == "eleven_flash_v2_5")
+        #expect(ElevenLabs.model(for: "fr") == ElevenLabs.model)
+        #expect(ElevenLabs.model(for: "zh-CN") == ElevenLabs.model)
+        #expect(ElevenLabs.model(for: nil) == ElevenLabs.model)
+    }
+
+    @Test func theServerIsToldTheLanguage() throws {
+        let req = SnartAPI(token: "t").speakRequest(text: "Xin chào", voice: "v", language: "vi")
+        let body = try #require(req.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: String])
+        #expect(body["language"] == "vi")
+        let zh = SnartAPI(token: "t").speakRequest(text: "你好", voice: "v", language: "zh-CN")
+        let zhBody = try #require(zh.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: String])
+        #expect(zhBody["language"] == "zh")
     }
 }

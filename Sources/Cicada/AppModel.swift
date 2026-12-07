@@ -1510,7 +1510,7 @@ final class AppModel: ObservableObject {
         guard let id else { return .system(nil) }
         if id.hasPrefix("system:") { return .system(String(id.dropFirst("system:".count))) }
         // Its own key: it speaks whichever AI service does the rest, or none.
-        if id == ElevenLabs.id { return .stream({ ElevenLabs.speech($0) }, parts: false) }
+        if id == ElevenLabs.id { return .stream({ ElevenLabs.speech($0, language: language) }, parts: false) }
         guard ling.speaks else { return .system(nil) }
         if id.hasPrefix("cloud:") {
             let voice = String(id.dropFirst("cloud:".count))

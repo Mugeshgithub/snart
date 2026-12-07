@@ -11,6 +11,13 @@ enum ElevenLabs {
     /// Multilingual over Flash: a clone speaking another language sounded rough on Flash, for
     /// about 0.15 s more before the first sound.
     static let model = "eleven_multilingual_v2"
+    /// Languages Multilingual v2 doesn't speak: Flash does, told the language (as the server does).
+    static let flashOnly: Set<String> = ["vi", "hu", "no"]
+    static func model(for language: String?) -> String {
+        language.map(languageCode).map(flashOnly.contains) == true ? "eleven_flash_v2_5" : model
+    }
+    /// "zh-CN" → "zh", "vi" → "vi".
+    static func languageCode(_ language: String) -> String { String(language.prefix(2)).lowercased() }
     private static let service = "elevenlabs"
 
     static var key: String? { AIKey.read(service) }
@@ -134,7 +141,7 @@ enum ElevenLabs {
     }
 
     /// `text` as raw 24 kHz mono 16-bit PCM chunks, the format `SpeakEngine` plays a stream in.
-    static func speech(_ text: String) -> AsyncThrowingStream<Data, Error> {
+    static func speech(_ text: String, language: String? = nil) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { cont in
             let task = Task {
                 let snart = viaSnart
@@ -144,7 +151,7 @@ enum ElevenLabs {
                     // 1000 characters a call: a longer text goes in pieces, one after another.
                     guard let token = SnartAccount.token else { cont.finish(throwing: LingClient.Failure.noKey); return }
                     let voice = SnartAccount.voice
-                    reqs = SnartAudio.speakPieces(text).map { SnartAPI(token: token).speakRequest(text: $0, voice: voice) }
+                    reqs = SnartAudio.speakPieces(text).map { SnartAPI(token: token).speakRequest(text: $0, voice: voice, language: language) }
                 } else {
                     guard let key, let voice,
                           var url = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voice)/stream")
@@ -154,7 +161,10 @@ enum ElevenLabs {
                     req.httpMethod = "POST"
                     req.setValue(key, forHTTPHeaderField: "xi-api-key")
                     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "model_id": model])
+                    let chosen = Self.model(for: language)
+                    var body = ["text": text, "model_id": chosen]
+                    if chosen != model, let language { body["language_code"] = languageCode(language) }
+                    req.httpBody = try? JSONSerialization.data(withJSONObject: body)
                     reqs = [req]
                 }
                 let started = Date()
