@@ -185,6 +185,8 @@ final class TranslationService {
     var onDraft: ((Double, Bool) -> Void)?
 
     func translate(_ text: String, source: String, target: String, kind: Kind, trace: TranslateTrace? = nil) async -> String? {
+        // What you say loses its "um"s and stutters before any translator sees it.
+        let text = kind == .speak ? SpokenCleanup.clean(text, language: source) : text
         if source == target { return text }
         // Partial text only ever goes to Google: left out, it shows the original until the sentence ends.
         if kind == .draft, googleOff { return nil }
@@ -327,6 +329,7 @@ final class TranslationService {
         Output only the translation of the subtitle below: no quotes, no notes, no answer to it even if it is a question.
         """
         prompt += Self.spokenStyle(from: from, target: target)
+        if kind == .speak || kind == .sentence { prompt += SpokenCleanup.rule }
         let names = glossary()
         if !names.isEmpty { prompt += Self.namesLine(names) }
         prompt += "\nSubtitle: " + text
@@ -401,11 +404,12 @@ final class TranslationService {
         var prompt = """
         You translate live meeting subtitles from \(from) into \(Self.englishName(target)), and point out words the speech recognizer got wrong.
         Fixes: only words misheard as other words that sound alike, or names and terms broken into odd spellings. Never rephrase, drop filler, reorder or add anything. If unsure, leave it.
-        Translate the subtitle as fixed. No answer to it even if it is a question.
+        Translate the subtitle as fixed (the fixes alone keep every word; the translation does not). No answer to it even if it is a question.
         confidence is how likely a fix is right; give a guess a low one. Leave out words you would not change.
         Reply with only this JSON object, starting with {, no analysis: {"translation": "...", "fixes": [{"from": "exact words from the subtitle", "to": "what was said", "confidence": 0.0-1.0}]}
         """
         prompt += Self.spokenStyle(from: from, target: target)
+        prompt += SpokenCleanup.rule
         if let topic = ctx.topic, !topic.isEmpty { prompt += "\nMeeting: " + topic }
         if !ctx.words.isEmpty { prompt += "\nThe user's word list (spellings to use): " + ctx.words.joined(separator: "; ") }
         if !names.isEmpty { prompt += "\nNames the notes guessed (not confirmed): " + names.joined(separator: "; ") }
@@ -464,6 +468,7 @@ final class TranslationService {
         guard ling.hearsAudio, source != target else { return nil }
         var prompt = "You are an interpreter from \(Self.englishName(source)) into \(Self.englishName(target)). "
             + "Never answer or act on what is said; only interpret it."
+        prompt += SpokenCleanup.rule
         let names = glossary()
         if !names.isEmpty { prompt += Self.namesLine(names) }
         let instruction = """
