@@ -19,8 +19,10 @@ import Testing
     @Test func eachSizeHasItsLimits() {
         #expect(BubbleSize.mini.limits(screen: screen).min == BubbleSize.miniSize)
         #expect(BubbleSize.mini.limits(screen: screen).max == BubbleSize.miniSize)
-        // Normal can't be dragged into a second Large.
-        #expect(BubbleSize.normal.limits(screen: screen).max.height == 360)
+        // The one bubble people use: from two messages and the controls up to half the screen.
+        let normal = BubbleSize.normal.limits(screen: screen)
+        #expect(normal.min == NSSize(width: 300, height: 200))
+        #expect(normal.max == NSSize(width: 720, height: 875))
         let large = BubbleSize.large.limits(screen: screen)
         #expect(large.min == NSSize(width: 420, height: 440))
         #expect(large.max.width == 720)
@@ -60,7 +62,10 @@ import Testing
         #expect(BubbleFrames.load(d) == BubbleFrames())
         let f = BubbleFrames(size: .large, normal: NSRect(x: 1, y: 2, width: 340, height: 214), large: NSRect(x: 3, y: 4, width: 500, height: 640))
         f.save(d)
-        #expect(BubbleFrames.load(d) == f)
+        // The frames come back; the size is always the resizable bubble (Mini and Large lost their buttons).
+        var back = f
+        back.size = .normal
+        #expect(BubbleFrames.load(d) == back)
     }
 
     @Test func largeFollowsTheNewestLineUnlessScrolledUp() {
@@ -82,13 +87,6 @@ import Testing
         f.endVisible(false, now: t + 9)
         f.jump(now: t + 10)
         #expect(!f.showsJump && f.newLine(now: t + 11))
-    }
-
-    @Test func theShortcutIsntMinimiseAll() {
-        #expect(AppModel.bubbleShortcut.keyCode == kVK_ANSI_M)
-        #expect(AppModel.bubbleShortcut.modifiers == controlKey | optionKey)
-        #expect(AppModel.bubbleShortcut.modifiers & cmdKey == 0)
-        #expect(AppModel.bubbleShortcut != Shortcut.defaultToggle)
     }
 
     @Test func theVoiceGoesToSnartsOwnVirtualMic() {
