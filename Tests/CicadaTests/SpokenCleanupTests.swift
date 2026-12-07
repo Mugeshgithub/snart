@@ -59,6 +59,8 @@ struct VoiceModelTests {
         #expect(ElevenLabs.model(for: "fr") == ElevenLabs.model)
         #expect(ElevenLabs.model(for: "zh-CN") == ElevenLabs.model)
         #expect(ElevenLabs.model(for: nil) == ElevenLabs.model)
+        #expect(ElevenLabs.model(for: "ml") == "eleven_v3")
+        #expect(ElevenLabs.model(for: "ta") == ElevenLabs.model)
     }
 
     @Test func theServerIsToldTheLanguage() throws {
