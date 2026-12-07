@@ -13,8 +13,12 @@ enum ElevenLabs {
     static let model = "eleven_multilingual_v2"
     /// Languages Multilingual v2 doesn't speak: Flash does, told the language (as the server does).
     static let flashOnly: Set<String> = ["vi", "hu", "no"]
+    /// Neither speaks these: v3 does, a little slower to start (as the server does).
+    static let v3Only: Set<String> = ["ml", "te", "kn", "bn", "mr", "gu", "pa"]
     static func model(for language: String?) -> String {
-        language.map(languageCode).map(flashOnly.contains) == true ? "eleven_flash_v2_5" : model
+        guard let code = language.map(languageCode) else { return model }
+        if flashOnly.contains(code) { return "eleven_flash_v2_5" }
+        return v3Only.contains(code) ? "eleven_v3" : model
     }
     /// "zh-CN" → "zh", "vi" → "vi".
     static func languageCode(_ language: String) -> String { String(language.prefix(2)).lowercased() }

@@ -91,7 +91,8 @@ enum CloudHearing {
         guard !o.isEmpty, o.contains(where: { $0.isLetter || $0.isNumber }), !isNoise(o, seconds: seconds) else { return nil }
         let names = ["chinese": "zh-CN", "mandarin": "zh-CN", "cantonese": "zh-CN", "english": "en", "japanese": "ja",
                      "korean": "ko", "french": "fr", "german": "de", "spanish": "es", "portuguese": "pt", "russian": "ru",
-                     "italian": "it", "tamil": "ta", "vietnamese": "vi", "hindi": "hi"]
+                     "italian": "it", "tamil": "ta", "vietnamese": "vi", "hindi": "hi",
+                     "malayalam": "ml", "telugu": "te", "kannada": "kn", "bengali": "bn", "marathi": "mr", "gujarati": "gu", "punjabi": "pa"]
         var code: String
         if let r = reported?.trimmingCharacters(in: .whitespaces).lowercased(), let named = names[r] {
             code = named
@@ -102,7 +103,14 @@ enum CloudHearing {
             // Tamil has no model on the Mac, so a speech server is the only way it is heard; left to
             // the hint it came back as English and, with an English target, went untranslated.
             if scalars.contains(where: { (0x0B80...0x0BFF).contains($0.value) }) { code = "ta" }
-            else if scalars.contains(where: { (0x0900...0x097F).contains($0.value) }) { code = "hi" }
+            // Devanagari is Hindi or Marathi: the language asked for decides.
+            else if scalars.contains(where: { (0x0900...0x097F).contains($0.value) }) { code = hint == "mr" ? "mr" : "hi" }
+            else if scalars.contains(where: { (0x0D00...0x0D7F).contains($0.value) }) { code = "ml" }
+            else if scalars.contains(where: { (0x0C00...0x0C7F).contains($0.value) }) { code = "te" }
+            else if scalars.contains(where: { (0x0C80...0x0CFF).contains($0.value) }) { code = "kn" }
+            else if scalars.contains(where: { (0x0980...0x09FF).contains($0.value) }) { code = "bn" }
+            else if scalars.contains(where: { (0x0A80...0x0AFF).contains($0.value) }) { code = "gu" }
+            else if scalars.contains(where: { (0x0A00...0x0A7F).contains($0.value) }) { code = "pa" }
             else if scalars.contains(where: { (0x3040...0x30FF).contains($0.value) }) { code = "ja" }
             else if scalars.contains(where: { (0xAC00...0xD7AF).contains($0.value) }) { code = "ko" }
             else if scalars.contains(where: { (0x4E00...0x9FFF).contains($0.value) }) { code = hint?.hasPrefix("zh") == true ? hint! : "zh-CN" }
