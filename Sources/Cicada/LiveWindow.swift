@@ -716,6 +716,15 @@ struct LiveView: View {
                 .foregroundStyle(model.speakPhase == .idle ? Palette.secondary : Palette.ink)
                 .lineLimit(1).truncationMode(.head)
             Spacer(minLength: 0)
+            // Hands-free, while you talk: send now instead of waiting out the pause (or tap right ⌥).
+            if settings.speakHandsFree, running, model.speakPhase == .listening {
+                Button { model.speak.sendNow() } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.accent)
+                        .frame(width: 18, height: 20).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Send now. Or tap right ⌥")
+            }
             if callOpen, settings.speakEnabled {
                 Button {
                     typing = true

@@ -384,6 +384,24 @@ final class SpeakEngine {
         nextSegment()
     }
 
+    /// Hands-free: what you have said so far goes now, without waiting out the pause before sending
+    /// (the talk key tapped mid-sentence, or the bubble's arrow). false when you weren't talking.
+    @discardableResult
+    func sendNow() -> Bool {
+        let ended: ([AVAudioPCMBuffer], Date)? = micQueue.sync {
+            guard detector.talking, let s = segment else { return nil }
+            detector.reset()
+            segment = nil
+            return (s, segmentStart)
+        }
+        guard let ended else { return false }
+        debugLog("hands-free: sent now, without the pause")
+        voiceEnded(ended.0, start: ended.1, cut: false)
+        return true
+    }
+    /// The talk key's release after it sent a hands-free sentence: not the end of a press.
+    private var sentNowKey = false
+
     /// Sends the oldest sentence heard on as a press would be, once the one before it is translated.
     private func nextSegment() {
         guard phase == .idle || phase == .speaking, !segments.isEmpty else { return }
@@ -540,6 +558,11 @@ final class SpeakEngine {
 
     func pressBegan() {
         guard settings.speakEnabled || probe != nil else { return }
+        // Hands-free, mid-sentence: the key sends it now (held, it used to throw the sentence away).
+        if handsFree, probe == nil, sendNow() {
+            sentNowKey = true
+            return
+        }
         guard phase == .idle || phase == .speaking else {
             debugLog("speak: press while \(phase) ignored")
             return
@@ -565,6 +588,7 @@ final class SpeakEngine {
 
     /// The talk key turned out to be part of a chord: drop what was heard, send nothing.
     func pressCancelled() {
+        if sentNowKey { sentNowKey = false; return }
         guard phase == .listening else { return }
         stopMic()
         if let input = utterance?.input { Task { await input.cancel() } }
@@ -578,6 +602,7 @@ final class SpeakEngine {
     }
 
     func pressEnded() {
+        if sentNowKey { sentNowKey = false; return }
         guard phase == .listening else { return }
         debugLog("speak: press ended")
         releasedAt = Date()
