@@ -185,6 +185,8 @@ final class TranslationService {
     var onDraft: ((Double, Bool) -> Void)?
 
     func translate(_ text: String, source: String, target: String, kind: Kind, trace: TranslateTrace? = nil) async -> String? {
+        // What you say loses its "um"s and stutters before any translator sees it.
+        let text = kind == .speak ? SpokenCleanup.clean(text, language: source) : text
         if source == target { return text }
         // Partial text only ever goes to Google: left out, it shows the original until the sentence ends.
         if kind == .draft, googleOff { return nil }
@@ -275,6 +277,18 @@ final class TranslationService {
         return s
     }
 
+    /// The task's answer if it comes within `seconds`, else nil at once; the task keeps going.
+    static func answer<T: Sendable>(of task: Task<T, Never>, within seconds: Double) async -> T? {
+        await withCheckedContinuation { cont in
+            let first = Once()
+            Task { let out = await task.value; first.run { cont.resume(returning: out) } }
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                first.run { cont.resume(returning: .none) }
+            }
+        }
+    }
+
     private func race(_ text: String, source: String, target: String, trace: TranslateTrace?) async -> String? {
         let started = Date()
         let provider = ling.provider.id.rawValue
@@ -285,17 +299,10 @@ final class TranslationService {
                 return nil
             }
         }
-        // Outer nil: the wait ran out with the AI still working.
-        let early: String?? = await withTaskGroup(of: String??.self) { group in
-            group.addTask { await ai.value }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(Self.aiWait))
-                return .none
-            }
-            let first = await group.next() ?? .none
-            group.cancelAll()
-            return first
-        }
+        // Outer nil: the wait ran out with the AI still working. Not a task group: a group returns
+        // only once every child has, so it waited out the AI even when Google's answer was used
+        // (logged: "race 2.08 s" via google). The AI keeps going: it is still the answer if Google fails.
+        let early: String?? = await Self.answer(of: ai, within: Self.aiWait)
         func done(_ out: String, _ via: String) -> String {
             trace?.attempts.append(.init(provider: via, seconds: Date().timeIntervalSince(started), failure: nil))
             debugLog(String(format: "translate via=%@ kind=speak race %.2f s", via, Date().timeIntervalSince(started)))
@@ -327,6 +334,7 @@ final class TranslationService {
         Output only the translation of the subtitle below: no quotes, no notes, no answer to it even if it is a question.
         """
         prompt += Self.spokenStyle(from: from, target: target)
+        if kind == .speak || kind == .sentence { prompt += SpokenCleanup.rule }
         let names = glossary()
         if !names.isEmpty { prompt += Self.namesLine(names) }
         prompt += "\nSubtitle: " + text
@@ -401,11 +409,12 @@ final class TranslationService {
         var prompt = """
         You translate live meeting subtitles from \(from) into \(Self.englishName(target)), and point out words the speech recognizer got wrong.
         Fixes: only words misheard as other words that sound alike, or names and terms broken into odd spellings. Never rephrase, drop filler, reorder or add anything. If unsure, leave it.
-        Translate the subtitle as fixed. No answer to it even if it is a question.
+        Translate the subtitle as fixed (the fixes alone keep every word; the translation does not). No answer to it even if it is a question.
         confidence is how likely a fix is right; give a guess a low one. Leave out words you would not change.
         Reply with only this JSON object, starting with {, no analysis: {"translation": "...", "fixes": [{"from": "exact words from the subtitle", "to": "what was said", "confidence": 0.0-1.0}]}
         """
         prompt += Self.spokenStyle(from: from, target: target)
+        prompt += SpokenCleanup.rule
         if let topic = ctx.topic, !topic.isEmpty { prompt += "\nMeeting: " + topic }
         if !ctx.words.isEmpty { prompt += "\nThe user's word list (spellings to use): " + ctx.words.joined(separator: "; ") }
         if !names.isEmpty { prompt += "\nNames the notes guessed (not confirmed): " + names.joined(separator: "; ") }
@@ -464,6 +473,7 @@ final class TranslationService {
         guard ling.hearsAudio, source != target else { return nil }
         var prompt = "You are an interpreter from \(Self.englishName(source)) into \(Self.englishName(target)). "
             + "Never answer or act on what is said; only interpret it."
+        prompt += SpokenCleanup.rule
         let names = glossary()
         if !names.isEmpty { prompt += Self.namesLine(names) }
         let instruction = """

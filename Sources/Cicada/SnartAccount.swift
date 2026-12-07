@@ -183,8 +183,11 @@ struct SnartAPI {
     func deleteCloneRequest() -> URLRequest { request("DELETE", "clone") }
 
     /// The voice for `text`: raw 24 kHz mono 16-bit PCM, streamed.
-    func speakRequest(text: String, voice: String) -> URLRequest {
-        request("POST", "speak", json: ["text": text, "voice": voice])
+    /// `language`: the text's, so the server picks a voice model that speaks it (Vietnamese).
+    func speakRequest(text: String, voice: String, language: String? = nil) -> URLRequest {
+        var body = ["text": text, "voice": voice]
+        if let language = language.map(ElevenLabs.languageCode), language.count == 2 { body["language"] = language }
+        return request("POST", "speak", json: body)
     }
 
     /// Why the server said no, from its status and `{error}`; nil for a 200.

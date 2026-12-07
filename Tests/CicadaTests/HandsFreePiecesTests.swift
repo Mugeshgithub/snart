@@ -27,14 +27,14 @@ import Testing
             events += feed(&d, 0.05, 1.5, clock: &t).map(\.0)
             events += feed(&d, 0.0005, pause, clock: &t).map(\.0)
         }
-        #expect(events == [.began])
+        #expect(events.filter(\.bounds) == [.began])
         let end = feed(&d, 0.0005, 1.0, clock: &t).map(\.0)
-        #expect(end == [.ended(cut: false)])
+        #expect(end.filter(\.bounds) == [.ended(cut: false)])
         // Short (0.8 s) still ends at a breath.
         var short = HandsFreeDetector(tuning: .init(hangover: 0.8)), u = 0.0
         _ = feed(&short, 0.0005, 3, clock: &u)
         _ = feed(&short, 0.05, 1.5, clock: &u)
-        #expect(feed(&short, 0.0005, 0.9, clock: &u).map(\.0) == [.ended(cut: false)])
+        #expect(feed(&short, 0.0005, 0.9, clock: &u).map(\.0).filter(\.bounds) == [.ended(cut: false)])
     }
 
     @Test func aLongAnswerIsCutAtAPauseAfter12Seconds() {

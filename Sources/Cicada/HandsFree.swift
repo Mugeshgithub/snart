@@ -15,6 +15,9 @@ struct HandsFreeDetector {
         /// hearing only the translation, took the silence after the first piece as the end of the turn
         /// and spoke over it (a real interview, 2026-11): 1.6 s by default (Voice › Pause before sending).
         var hangover = 1.6
+        /// Quiet after which the sentence so far is translated ahead (`pausing`), to be spoken the
+        /// moment `hangover` is reached, or thrown away if you go on (`resumed`).
+        var ahead: Double { max(0.5, hangover - 0.9) }
         /// Talking this long, a piece goes at the next pause between phrases (`midPause`) rather than
         /// mid-flow, and the next one starts there.
         var soft = 12.0
@@ -30,7 +33,8 @@ struct HandsFreeDetector {
     }
 
     /// `ended(cut: true)`: `longest` reached while still talking; the next sentence has begun.
-    enum Event: Equatable { case none, began, ended(cut: Bool) }
+    /// `pausing`: quiet for `ahead`, the sentence may be over; `resumed`: it wasn't.
+    enum Event: Equatable { case none, began, pausing, resumed, ended(cut: Bool) }
 
     var tuning: Tuning
     private(set) var talking = false
@@ -38,6 +42,7 @@ struct HandsFreeDetector {
     private var voiced = 0.0
     private var gap = 0.0
     private var quiet = 0.0
+    private var paused = false
     /// The quietest block of each of the last seconds: the room's floor.
     private var quietest: [Float] = []
     private var second: Float = .infinity
@@ -50,7 +55,7 @@ struct HandsFreeDetector {
 
     mutating func reset() {
         talking = false
-        length = 0; voiced = 0; gap = 0; quiet = 0
+        length = 0; voiced = 0; gap = 0; quiet = 0; paused = false
     }
 
     /// Seconds of floor learned: nothing starts before 3 (the unit's first moments are a burst, and a
@@ -80,14 +85,22 @@ struct HandsFreeDetector {
             reset()
             return .ended(cut: false)
         }
+        if paused, quiet == 0 {
+            paused = false
+            return .resumed
+        }
+        if !paused, quiet >= tuning.ahead, tuning.ahead < tuning.hangover - 0.2 {
+            paused = true
+            return .pausing
+        }
         // A long answer: this piece goes at the first pause between phrases after `soft` seconds.
-        if length >= tuning.soft, quiet >= tuning.midPause {
+        if length >= tuning.soft, quiet >= tuning.midPause, !paused {
             length = 0
             quiet = 0
             return .ended(cut: true)
         }
         // Still talking without a pause: this piece goes now and the next one starts here.
-        if length >= tuning.longest {
+        if length >= tuning.longest, !paused {
             length = 0
             return .ended(cut: true)
         }

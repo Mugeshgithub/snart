@@ -142,3 +142,22 @@ import Testing
         #expect(TranslationService.spokenStyle(from: "French", target: "en").isEmpty)
     }
 }
+
+@MainActor
+struct TranslationRaceTests {
+    // The wait gives up on time even though the AI is still working (a task group waited it out).
+    @Test func aSlowAnswerIsLeftBehindOnTime() async {
+        let slow = Task { () -> String? in try? await Task.sleep(for: .seconds(3)); return "late" }
+        let started = Date()
+        let out = await TranslationService.answer(of: slow, within: 0.1)
+        #expect(out == .none)
+        #expect(Date().timeIntervalSince(started) < 1)
+        slow.cancel()
+    }
+
+    @Test func aQuickAnswerIsTaken() async {
+        let quick = Task { () -> String? in "Bonjour" }
+        let out = await TranslationService.answer(of: quick, within: 1)
+        #expect(out == .some("Bonjour"))
+    }
+}

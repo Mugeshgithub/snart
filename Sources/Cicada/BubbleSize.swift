@@ -2,11 +2,12 @@
 import AppKit
 
 /// The live bubble's three sizes: a compact card (the newest line, still readable), today's
-/// bubble, and a tall transcript of the whole meeting. Switched from the header, by double-clicking it, or with ⌃⌥M.
+/// bubble, and a tall transcript. The app now shows only the resizable Normal one (Mini and Large
+/// remain for the debug commands and earlier saved frames).
 enum BubbleSize: String, CaseIterable {
     case mini, normal, large
 
-    /// ⌃⌥M: Mini → Normal → Large → Mini.
+    /// Mini → Normal → Large → Mini (debug `bubbleSize`).
     var next: BubbleSize {
         switch self {
         case .mini: .normal
@@ -31,8 +32,9 @@ enum BubbleSize: String, CaseIterable {
     func limits(screen: NSRect) -> (min: NSSize, max: NSSize) {
         switch self {
         case .mini: return (Self.miniSize, Self.miniSize)
-        // Normal stays compact (dragged taller it had become a second Large); Large is for reading.
-        case .normal: return (NSSize(width: 300, height: 150), NSSize(width: 560, height: 360))
+        // The bubble people use: any size they drag it to, from two messages and the talk controls
+        // up to half the screen wide and its full height.
+        case .normal: return (NSSize(width: 300, height: 200), NSSize(width: max(420, screen.width / 2), height: max(440, screen.height)))
         case .large:
             // A real reading space at least (clearly bigger than Normal), about half the screen at most.
             let maxSize = NSSize(width: max(420, screen.width / 2), height: max(440, screen.height))
@@ -56,8 +58,9 @@ struct BubbleFrames: Equatable {
             let r = NSRectFromString(s)
             return r.width > 0 && r.height > 0 ? r : nil
         }
-        return BubbleFrames(size: BubbleSize(rawValue: d.string(forKey: sizeKey) ?? "") ?? .normal,
-                            normal: rect(normalKey), large: rect(largeKey))
+        // One bubble, sized by dragging: Mini and Large have no buttons any more, so a bubble left in
+        // either opens as the resizable one.
+        return BubbleFrames(size: .normal, normal: rect(normalKey), large: rect(largeKey))
     }
 
     func save(_ d: UserDefaults = .standard) {

@@ -312,6 +312,7 @@ final class SpeakEngine {
         handsFreeInput = nil
         voiceMic.detach("handsfree")
         micQueue.sync { detector.reset(); segment = nil; recent = []; recentSeconds = 0 }
+        aheadResumed()
         // The talk key's unit keeps the meeting at its level again (made anew once nobody uses it).
         voiceMic.advancedDucking = false
         if phase == .idle { unitIdle() }
@@ -326,8 +327,7 @@ final class SpeakEngine {
         dump?.write(Data(bytes: d, count: n * 4))
         // Read aloud is playing: what the mic hears is Snart, not you.
         if !feeding, Date() < deafUntil {
-            segment = nil
-            detector.reset()
+            dropSegment()
             return
         }
         // Live mode hears you itself, phrase by phrase: the sentence detector below stays out of it.
@@ -337,8 +337,7 @@ final class SpeakEngine {
         }
         // The talk key held: that press has the mic.
         if feeding {
-            segment = nil
-            detector.reset()
+            dropSegment()
             return
         }
         recent.append(buf)
@@ -356,6 +355,14 @@ final class SpeakEngine {
             segmentStart = Date().addingTimeInterval(-recentSeconds)
             debugLog(String(format: "hands-free: voice began (%.0f dB over a %.0f dB line)", 20 * log10(max(rms, 1e-6)), 20 * log10(line)))
             DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.voiceBegan() } }
+        case .pausing:
+            segment?.append(buf)
+            guard let s = segment else { return }
+            let start = segmentStart
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.translateAhead(s, start: start) } }
+        case .resumed:
+            segment?.append(buf)
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.aheadResumed() } }
         case .ended(let cut):
             guard let s = segment else { return }
             let start = segmentStart
@@ -365,6 +372,44 @@ final class SpeakEngine {
         case .none:
             segment?.append(buf)
         }
+    }
+
+    /// On `micQueue`: the sentence being heard is given up (a press took the mic, or Snart is reading aloud).
+    private nonisolated func dropSegment() {
+        let had = segment != nil
+        segment = nil
+        detector.reset()
+        if had { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.aheadResumed() } } }
+    }
+
+    /// The sentence translated ahead of the pause's end, held at `AheadGate` until it ends.
+    private var aheadGate: AheadGate?
+
+    /// Hands-free, quiet for `ahead`: the sentence so far is recognized and translated now, so it can
+    /// be spoken the moment the pause is long enough. Recording goes on: if you talk again it is
+    /// thrown away and the whole sentence goes at its end. Only with nothing else waiting.
+    private func translateAhead(_ buffers: [AVAudioPCMBuffer], start: Date) {
+        guard aheadGate == nil, segments.isEmpty, phase == .idle || phase == .speaking else { return }
+        let gate = AheadGate()
+        aheadGate = gate
+        debugLog("hands-free: pausing, translating ahead")
+        // Never left waiting: a gate nobody decided lets go, and the sentence goes the usual way.
+        let wait = detector.tuning.hangover + 3
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.aheadGate === gate else { return }
+                self.aheadGate = nil
+                gate.decide(false)
+            }
+        }
+        run((buffers, start, Date(), false), gate: gate)
+    }
+
+    private func aheadResumed() {
+        guard let gate = aheadGate else { return }
+        aheadGate = nil
+        debugLog("hands-free: went on talking, the sentence translated ahead waits for its end")
+        gate.decide(false)
     }
 
     private func voiceBegan() {
@@ -379,20 +424,58 @@ final class SpeakEngine {
 
     private func voiceEnded(_ buffers: [AVAudioPCMBuffer], start: Date, cut: Bool) {
         debugLog(String(format: "hands-free: sentence of %.1f s%@", Date().timeIntervalSince(start), cut ? " (cut, still talking)" : ""))
+        // Already translated ahead: it goes now.
+        if !cut, let gate = aheadGate {
+            aheadGate = nil
+            turnEnding = true
+            gate.decide(true)
+            return
+        }
         segments.append((buffers, start, Date(), cut))
         if !cut { turnEnding = true }
         nextSegment()
     }
 
+    /// Hands-free: what you have said so far goes now, without waiting out the pause before sending
+    /// (the talk key tapped mid-sentence, or the bubble's arrow). false when you weren't talking.
+    @discardableResult
+    func sendNow() -> Bool {
+        let ended: ([AVAudioPCMBuffer], Date)? = micQueue.sync {
+            guard detector.talking, let s = segment else { return nil }
+            detector.reset()
+            segment = nil
+            return (s, segmentStart)
+        }
+        guard let ended else { return false }
+        debugLog("hands-free: sent now, without the pause")
+        if let gate = aheadGate {
+            aheadGate = nil
+            turnEnding = true
+            gate.decide(true)
+            return true
+        }
+        voiceEnded(ended.0, start: ended.1, cut: false)
+        return true
+    }
+    /// The talk key's release after it sent a hands-free sentence: not the end of a press.
+    private var sentNowKey = false
+
     /// Sends the oldest sentence heard on as a press would be, once the one before it is translated.
     private func nextSegment() {
         guard phase == .idle || phase == .speaking, !segments.isEmpty else { return }
+        run(segments.removeFirst(), gate: nil)
+    }
+
+    /// What the next `finishUtterance` waits for before it speaks: the pause's end (`translateAhead`).
+    private var pressGate: AheadGate?
+
+    private func run(_ s: (buffers: [AVAudioPCMBuffer], start: Date, end: Date, cut: Bool), gate: AheadGate?) {
         guard let format = analyzerFormat, let input = beginUtterance() else {
             debugLog("hands-free: transcriber not ready, sentence dropped")
-            segments.removeFirst()
+            gate?.decide(false)
             return
         }
-        let s = segments.removeFirst()
+        pressGate = gate
         pressCut = s.cut
         pressStarted = s.start
         pressPlain = false
@@ -540,6 +623,11 @@ final class SpeakEngine {
 
     func pressBegan() {
         guard settings.speakEnabled || probe != nil else { return }
+        // Hands-free, mid-sentence: the key sends it now (held, it used to throw the sentence away).
+        if handsFree, probe == nil, sendNow() {
+            sentNowKey = true
+            return
+        }
         guard phase == .idle || phase == .speaking else {
             debugLog("speak: press while \(phase) ignored")
             return
@@ -565,6 +653,7 @@ final class SpeakEngine {
 
     /// The talk key turned out to be part of a chord: drop what was heard, send nothing.
     func pressCancelled() {
+        if sentNowKey { sentNowKey = false; return }
         guard phase == .listening else { return }
         stopMic()
         if let input = utterance?.input { Task { await input.cancel() } }
@@ -578,6 +667,7 @@ final class SpeakEngine {
     }
 
     func pressEnded() {
+        if sentNowKey { sentNowKey = false; return }
         guard phase == .listening else { return }
         debugLog("speak: press ended")
         releasedAt = Date()
@@ -756,6 +846,8 @@ final class SpeakEngine {
 
     private func finishUtterance() {
         stopMic()
+        let gate = pressGate
+        pressGate = nil
         phase = .translating
         let probe = self.probe
         self.probe = nil
@@ -807,6 +899,7 @@ final class SpeakEngine {
         } }
         let early = quiet ? nil : startMing()
         Task {
+            let carryBefore = handsFreeCarry
             var text = await u.text.value
             finals = []
             volatile = ""
@@ -857,15 +950,18 @@ final class SpeakEngine {
             }
             // Hands-free: a word or two is a noise Ming named (喂, 咳咳; the talk key is there for 好的),
             // and the meeting's own words are its echo.
+            // The echo check can wait up to 2.5 s for the meeting's line: it runs while the sentence is
+            // translated, and only what goes out waits for it (an echo's translation is thrown away).
             let short = EchoMatch.units(text).count < 3
-            var echo = false
-            if pressHandsFree, !text.isEmpty, !short { echo = await meetingSaid?(text, pressStarted, released) == true }
-            if pressHandsFree, !text.isEmpty, short || echo {
-                debugLog("hands-free: \(text.count) chars, \(short ? "too short" : "the meeting's own words"): nothing sent")
+            if pressHandsFree, !text.isEmpty, short {
+                debugLog("hands-free: \(text.count) chars, too short: nothing sent")
                 phase = .idle
                 onLive?(.idle, "", "")
                 return
             }
+            let meetingSaid = self.meetingSaid
+            let echoCheck: Task<Bool, Never>? = pressHandsFree && !text.isEmpty
+                ? Task { [text, pressStarted, released] in await meetingSaid?(text, pressStarted, released) == true } : nil
             // Ming answers recognition and translation together: its whole call counts as `recognize`.
             let textAt = Date()
             probe?.text = text
@@ -881,12 +977,19 @@ final class SpeakEngine {
             onLive?(.translating, text, "")
             // Never speak the untranslated original into the room: if translation
             // fails, say so on the bar and send nothing.
-            let result: String?
-            if let heard {
-                result = heard.translation
-            } else {
-                result = await translate?(text, from, to, trace)
+            let translate = self.translate
+            let translating = Task { [text] () -> String? in
+                if let heard { return heard.translation }
+                return await translate?(text, from, to, trace)
             }
+            if let echoCheck, await echoCheck.value {
+                debugLog("hands-free: \(text.count) chars, the meeting's own words: nothing sent")
+                phase = .idle
+                onLive?(.idle, "", "")
+                probe?.finish()
+                return
+            }
+            let result = await translating.value
             let translatedAt = Date()
             probe?.translation = result
             probe?.translatedAt = translatedAt
@@ -914,6 +1017,15 @@ final class SpeakEngine {
                 phase = .idle
                 onLive?(.idle, text, L("没有虚拟麦克风 · 没有说出去"))
                 probe?.finish()
+                return
+            }
+            // Translated ahead: spoken only once the pause is long enough. Talked on: dropped, and the
+            // whole sentence goes at its end (with the words a cut piece left over).
+            if let gate, !(await gate.wait()) {
+                debugLog("hands-free: the sentence translated ahead was dropped")
+                handsFreeCarry = carryBefore
+                phase = .idle
+                onLive?(.listening, "", "")
                 return
             }
             contentLog("SPEAK [\(from)→\(to)] via=\(trace.via) \(text) => \(translated)")
@@ -1410,5 +1522,25 @@ enum SpeechParts {
             else { parts.append(cur) }
         }
         return parts.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}
+
+/// Hands-free: whether the sentence translated ahead of the pause's end is spoken (the pause was
+/// long enough) or dropped (you went on talking). Decided once.
+@MainActor
+final class AheadGate {
+    private var decision: Bool?
+    private var waiters: [CheckedContinuation<Bool, Never>] = []
+
+    func decide(_ go: Bool) {
+        guard decision == nil else { return }
+        decision = go
+        for w in waiters { w.resume(returning: go) }
+        waiters = []
+    }
+
+    func wait() async -> Bool {
+        if let decision { return decision }
+        return await withCheckedContinuation { waiters.append($0) }
     }
 }

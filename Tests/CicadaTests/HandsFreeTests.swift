@@ -25,8 +25,28 @@ import Testing
         #expect(began.count == 1 && began[0].0 == .began)
         #expect(began[0].1 - 3 < 0.15)
         let ended = feed(&d, 0.0005, 2, clock: &t)
-        #expect(ended.count == 1 && ended[0].0 == .ended(cut: false))
-        #expect(abs(ended[0].1 - (5 + HandsFreeDetector.Tuning.standard.hangover)) < 0.05)
+        #expect(ended.map(\.0) == [.pausing, .ended(cut: false)])
+        #expect(abs(ended[0].1 - (5 + HandsFreeDetector.Tuning.standard.ahead)) < 0.05)
+        #expect(abs(ended[1].1 - (5 + HandsFreeDetector.Tuning.standard.hangover)) < 0.05)
+    }
+
+    /// A pause long enough to translate ahead, then more words: the sentence goes on, whole.
+    @Test func talkingAgainAfterAPauseResumesTheSentence() {
+        var d = HandsFreeDetector(), t = 0.0
+        _ = feed(&d, 0.0005, 3, clock: &t)
+        _ = feed(&d, 0.05, 2, clock: &t)
+        #expect(feed(&d, 0.0005, 1, clock: &t).map(\.0) == [.pausing])
+        #expect(feed(&d, 0.05, 1, clock: &t).map(\.0) == [.resumed])
+        #expect(d.talking)
+        #expect(feed(&d, 0.0005, 2, clock: &t).map(\.0) == [.pausing, .ended(cut: false)])
+    }
+
+    @Test func theShortestPauseStillTranslatesAhead() {
+        var tuning = HandsFreeDetector.Tuning.standard
+        tuning.hangover = 0.8
+        #expect(tuning.ahead == 0.5)
+        tuning.hangover = 2.5
+        #expect(abs(tuning.ahead - 1.6) < 1e-9)
     }
 
     @Test func nothingStartsBeforeTheFloorIsKnown() {
@@ -65,7 +85,7 @@ import Testing
             events += feed(&d, 0.0005, 0.6, clock: &t).map(\.0)
         }
         events += feed(&d, 0.0005, 2, clock: &t).map(\.0)
-        #expect(events == [.began, .ended(cut: false)])
+        #expect(events.filter(\.bounds) == [.began, .ended(cut: false)])
     }
 
     @Test func aLongMonologueIsCutAndGoesOn() {
@@ -100,4 +120,9 @@ import Testing
         #expect(EchoMatch.isEcho(.init(text: "营收增长；四名工程师；下半年", start: 3, end: 9), online: meeting))
         #expect(!EchoMatch.isEcho(.init(text: "我同意这个数字，设计那个岗位很急，周四之前我会回复。", start: 3, end: 9), online: meeting))
     }
+}
+
+extension HandsFreeDetector.Event {
+    /// A sentence's start or end, not the pauses inside it that translate ahead.
+    var bounds: Bool { self != .pausing && self != .resumed }
 }

@@ -70,7 +70,7 @@ final class LiveWindowController: NSObject, NSWindowDelegate {
         apply(size, animate: true)
     }
 
-    /// ⌃⌥M.
+    /// Debug `bubbleSize` with no size.
     func cycleSize() { setSize(frames.size.next) }
 
     private func apply(_ size: BubbleSize, animate: Bool) {
@@ -173,7 +173,7 @@ struct LiveView: View {
     /// The drop shows the conversation or the meeting's notes.
     @State private var showNotes = false
     @State private var dontAskStart = false
-    /// Large: following the newest line, or reading back (`TranscriptFollow`).
+    /// Following the newest line, or reading back (`TranscriptFollow`).
     @State private var follow = TranscriptFollow()
     /// The talk line as a text field: what you type goes out in their language, in your voice.
     @State private var typing = false
@@ -229,7 +229,7 @@ struct LiveView: View {
             } else if low {
                 MinutesLeftPill(account: account)
             }
-            // Tight: six icons fit beside the pair at the narrowest bubble (300 pt); the clock gives way.
+            // The size is the user's: drag an edge, between `BubbleSize.normal`'s limits.
             HStack(spacing: 0) {
                 // Their side read aloud to you, in your language, with the Mac's voice.
                 iconButton(settings.readAloud ? "speaker.wave.2.fill" : "speaker.slash",
@@ -242,21 +242,11 @@ struct LiveView: View {
                            help: showNotes ? "Back to the conversation" : "Meeting notes") {
                     withAnimation(.easeOut(duration: 0.15)) { showNotes.toggle() }
                 }
-                // Smaller and larger, one step each: Mini ⇄ Normal ⇄ Large (⌃⌥M cycles them too).
-                iconButton("minus", help: "Smaller (⌃⌥M cycles the sizes)", enabled: size.smaller != nil) {
-                    if let s = size.smaller { setSize(s) }
-                }
-                iconButton("plus", help: "Larger: the whole meeting (⌃⌥M cycles the sizes)", enabled: size.larger != nil) {
-                    if let s = size.larger { setSize(s) }
-                }
                 iconButton("gearshape", help: "Settings") { model.openSettings(.ai) }
                 iconButton("xmark", help: "Hide. Reopen it from the menu bar.") { close() }
             }
         }
         .frame(height: 22)
-        // A double-click on the bar: Normal ⇄ Large. The buttons keep their own clicks.
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { setSize(size.toggled) }
     }
 
     @ViewBuilder private var indicator: some View {
@@ -307,7 +297,7 @@ struct LiveView: View {
                 direction
                 Spacer(minLength: 4)
                 HStack(spacing: 0) {
-                    iconButton("plus", help: "Larger (⌃⌥M cycles the sizes)") { setSize(.normal) }
+                    iconButton("arrow.up.left.and.arrow.down.right", help: "Open") { setSize(.normal) }
                     iconButton("xmark", help: "Hide. Reopen it from the menu bar.") { close() }
                 }
             }
@@ -447,8 +437,8 @@ struct LiveView: View {
         ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    // Large holds the whole meeting; Normal the latest stretch.
-                    let lines = size == .large ? (session?.lines ?? []) : Array((session?.lines ?? []).suffix(80))
+                    // The whole call: dragged bigger, the bubble is for reading back.
+                    let lines = session?.lines ?? []
                     if lines.isEmpty && model.draft.src.isEmpty {
                         Text(verbatim: model.paused ? "Paused" : "Snart is listening").font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                             .frame(maxWidth: .infinity, alignment: .center).padding(.top, 18)
@@ -469,7 +459,7 @@ struct LiveView: View {
                 .padding(.horizontal, 2)
             }
             .overlay(alignment: .bottom) {
-                if size == .large, follow.showsJump {
+                if follow.showsJump {
                     Button {
                         follow.jump()
                         withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
@@ -484,13 +474,13 @@ struct LiveView: View {
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.14),
                                          .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom))
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
-            // Large stays where the user scrolled to read; otherwise every new line comes into view.
+            // Stays where the user scrolled to read; otherwise every new line comes into view.
             .onChange(of: session?.lines.count) { _, _ in
-                guard size != .large || follow.newLine() else { return }
+                guard follow.newLine() else { return }
                 withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: model.draft) { _, _ in if size != .large || follow.following { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: model.liveCaption) { _, _ in if size != .large || follow.following { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: model.draft) { _, _ in if follow.following { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: model.liveCaption) { _, _ in if follow.following { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: size) { _, _ in follow.jump(); proxy.scrollTo("end", anchor: .bottom) }
         }
         .frame(maxHeight: .infinity)
@@ -726,6 +716,15 @@ struct LiveView: View {
                 .foregroundStyle(model.speakPhase == .idle ? Palette.secondary : Palette.ink)
                 .lineLimit(1).truncationMode(.head)
             Spacer(minLength: 0)
+            // Hands-free, while you talk: send now instead of waiting out the pause (or tap right ⌥).
+            if settings.speakHandsFree, running, model.speakPhase == .listening {
+                Button { model.speak.sendNow() } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.accent)
+                        .frame(width: 18, height: 20).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Send now. Or tap right ⌥")
+            }
             if callOpen, settings.speakEnabled {
                 Button {
                     typing = true

@@ -18,9 +18,6 @@ final class AppModel: ObservableObject {
     let talkCombo = HotKey(id: 1, shortcut: .defaultTalk)
     let talkRight = RightOptionKey()
     let toggleKey = HotKey(id: 2, shortcut: .defaultToggle)
-    /// ⌃⌥M: the live bubble Mini → Normal → Large. Not ⌥⌘M, which is "Minimise all" in macOS apps.
-    let bubbleKey = HotKey(id: 3, shortcut: AppModel.bubbleShortcut)
-    static let bubbleShortcut = Shortcut(keyCode: kVK_ANSI_M, modifiers: controlKey | optionKey)
     /// The live bubble's size (`BubbleSize`), as the controller set it.
     @Published var bubbleSize: BubbleSize = BubbleFrames.load().size
     /// Debug only (`bubblePreview`): made-up lines the bubble shows as a running meeting's.
@@ -527,9 +524,6 @@ final class AppModel: ObservableObject {
         }
         toggleKey.onDown = { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.cycleDisplay() } }
-        }
-        bubbleKey.onDown = { [weak self] in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.liveWindow.cycleSize() } }
         }
         applyToggleKey()
         refreshOutputs()
@@ -1361,12 +1355,9 @@ final class AppModel: ObservableObject {
 
     func applyToggleKey() {
         toggleKey.unregister()
-        bubbleKey.unregister()
         guard !shortcutsSuspended else { return }
         let ok = toggleKey.register(settings.toggleKey)
         if toggleKeyTaken == ok { toggleKeyTaken = !ok }
-        // Never over the user's own toggle shortcut.
-        if settings.toggleKey != Self.bubbleShortcut { bubbleKey.register() }
     }
 
     func allowTalkKey() {
@@ -1519,7 +1510,7 @@ final class AppModel: ObservableObject {
         guard let id else { return .system(nil) }
         if id.hasPrefix("system:") { return .system(String(id.dropFirst("system:".count))) }
         // Its own key: it speaks whichever AI service does the rest, or none.
-        if id == ElevenLabs.id { return .stream({ ElevenLabs.speech($0) }, parts: false) }
+        if id == ElevenLabs.id { return .stream({ ElevenLabs.speech($0, language: language) }, parts: false) }
         guard ling.speaks else { return .system(nil) }
         if id.hasPrefix("cloud:") {
             let voice = String(id.dropFirst("cloud:".count))
@@ -2710,7 +2701,7 @@ final class AppModel: ObservableObject {
             }
         case "liveChunk":   // liveChunk:<ms>: the size of the audio chunks Live mode sends Scribe.
             LiveSide.chunkBytes = max(320, (Int(arg) ?? 100) * 32)
-        case "bubbleSize":   // bubbleSize:<mini|normal|large>, or empty to cycle like ⌃⌥M.
+        case "bubbleSize":   // bubbleSize:<mini|normal|large>, or empty to cycle.
             if let size = BubbleSize(rawValue: arg) { liveWindow.setSize(size) } else { liveWindow.cycleSize() }
         case "bubblePreview":   // bubblePreview:<lines> (0: off): the real bubble window with made-up lines.
             let n = Int(arg) ?? 0
