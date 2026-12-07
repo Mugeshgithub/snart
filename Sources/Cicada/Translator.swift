@@ -280,11 +280,11 @@ final class TranslationService {
     /// The task's answer if it comes within `seconds`, else nil at once; the task keeps going.
     static func answer<T: Sendable>(of task: Task<T, Never>, within seconds: Double) async -> T? {
         await withCheckedContinuation { cont in
-            let first = FirstAnswer()
-            Task { let out = await task.value; if first.claim() { cont.resume(returning: out) } }
+            let first = Once()
+            Task { let out = await task.value; first.run { cont.resume(returning: out) } }
             Task {
                 try? await Task.sleep(for: .seconds(seconds))
-                if first.claim() { cont.resume(returning: .none) }
+                first.run { cont.resume(returning: .none) }
             }
         }
     }
@@ -639,17 +639,5 @@ final class TranslationService {
         case "zh-TW": "Traditional Chinese"
         default: Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code
         }
-    }
-}
-
-/// Which of the race's two waits answered first: the other is ignored. Main actor, so the two
-/// tasks never claim it at once.
-@MainActor
-final class FirstAnswer {
-    private var taken = false
-    func claim() -> Bool {
-        if taken { return false }
-        taken = true
-        return true
     }
 }
