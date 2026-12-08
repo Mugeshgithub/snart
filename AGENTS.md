@@ -1,16 +1,16 @@
 # AGENTS.md
 
-Snart is a CognivexAI Mac app: live subtitles in your language for a call in theirs, and what you say spoken into the call in their language in your own ElevenLabs voice (English, French, Italian, German, Tamil). It is a fork of Cicada (wquguru/cicada, Apache-2.0); the Swift target and many comments still say Cicada or 知了, which is the code's history, not the product name.
+Snart is a CognivexAI Mac app (Windows port in `windows/`): live subtitles in your language for a call in theirs, and what you say spoken into it in theirs, in your own ElevenLabs voice, in 14 languages. It is a fork of Cicada (wquguru/cicada, Apache-2.0); the Swift target and many comments still say Cicada or 知了, which is the code's history, not the product name.
 
 ## Scope
 
-- Mac only (menu bar app). Settings show two pages: AI Service and Voice (`SettingsSection.simple`). Other pages stay in the code for what opens them, redirected by `SettingsSection.shown(for:)`.
-- Five languages (`sourceLanguages`), one pair at a time: yours and theirs (`AppModel.setLanguages`). Tamil is heard by ElevenLabs Scribe (`Lang.cloud`); the rest on the Mac.
+- The Mac app (menu bar) is the reference; `windows/` follows it (seven languages so far). Settings show two pages: AI Service and Voice (`SettingsSection.simple`). Other pages stay in the code for what opens them, redirected by `SettingsSection.shown(for:)`.
+- 14 languages (`sourceLanguages`), one pair at a time: yours and theirs (`AppModel.setLanguages`). English, French, Italian and German are heard on the Mac; the rest by a service (`Lang.heardByService`): through a Snart account the server sends Indian languages to Sarvam and Vietnamese to ElevenLabs Scribe; with your own keys, ElevenLabs Scribe.
 - Nothing the user does needs the Terminal.
 
 ## Hard rules
 
-- Keys live only in 0600 files (`AIKey`: the AI service's, and "elevenlabs"): never UserDefaults, logs or exports.
+- Keys and the Snart sign-in live only in 0600 files (`AIKey`: the AI service's, "elevenlabs", and the session token): never UserDefaults, logs or exports.
 - Never speak untranslated text into the call. Never bundle the GPL BlackHole driver; download it and check its pinned SHA-256.
 - Nothing talks to the original project's servers: no updates from wquguru/cicada, no Share (cicada.indaloop.app).
 - Keep LICENSE and NOTICE, and the "Based on Cicada" line in the About panel (Apache-2.0).
