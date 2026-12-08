@@ -109,7 +109,7 @@ struct SetupView: View {
             VStack(alignment: .leading, spacing: 10) {
                 point("text.bubble", "They speak, you read it in your language.")
                 point("waveform", "You speak, they hear it in theirs, in your voice.")
-                point("globe", "English, French, Italian, German, Vietnamese, and Indian languages: Tamil, Hindi, Malayalam, Telugu, Kannada, Bengali, Marathi, Gujarati, Punjabi.")
+                point("globe", "English, French, Italian, German, Vietnamese, Tamil and Hindi.")
             }
             .padding(.top, 4)
         }

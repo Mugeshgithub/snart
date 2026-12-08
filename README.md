@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Talk across languages, in your own voice.</b><br>
-  A small Mac and Windows app by <a href="https://cognivexai.eu">CognivexAI</a> for calls in 14 languages: English, French, Italian, German, Vietnamese, and Tamil, Hindi, Malayalam, Telugu, Kannada, Bengali, Marathi, Gujarati and Punjabi.<br>
+  A small Mac and Windows app by <a href="https://cognivexai.eu">CognivexAI</a> for calls in 7 languages: English, French, Italian, German, Vietnamese, Tamil and Hindi.<br>
   <sub><i>Snart</i> is <i>trans</i> backwards, from <i>translation</i>.</sub>
 </p>
 
@@ -30,7 +30,7 @@ Snart is a modified version of Cicada, shared under the same Apache 2.0 license.
 - **You speak, they hear you in their language, in your voice.** Go hands-free (the default) or hold the right ⌥ key, and talk. The translation is spoken into the call in your own cloned voice or one of 6 natural voices.
 - **Clean speech.** "Um", stutters and words said twice by accident are left out, and a correction like "Tuesday, no, Wednesday" comes out as "Wednesday". Your tone and emphasis stay.
 - **Quick.** In hands-free, Snart starts translating while you pause and speaks the moment the pause ends. Tap the right ⌥ key (or the arrow in the bubble) to send a sentence straight away.
-- **Any pair of 14 languages.** Tamil is heard as people really speak it, Tanglish included, and spoken back the same way, not as formal written Tamil.
+- **Any pair of 7 languages.** Tamil is heard as people really speak it, Tanglish included, and spoken back the same way, not as formal written Tamil.
 - **Pause, type, keep the transcript.** Pause without ending the call, type a line instead of speaking it, and keep the whole transcript after you end the call.
 - **Notes and past meetings.** Every call is saved on your Mac with a transcript and short notes.
 - **Updates itself.** Settings › General › Check for Updates… › Install and Reopen.
@@ -165,7 +165,7 @@ Drag the bubble's edge to make it smaller or larger.
 
 ## Snart for Windows
 
-The same Snart on Windows: the bubble, your own voice, notes and past meetings, in seven languages for now (English, French, Italian, German, Tamil, Vietnamese and Hindi). The other Indian languages are coming.
+The same Snart on Windows: the bubble, your own voice, notes and past meetings, in the same seven languages.
 
 <p align="center"><img src="docs/images/windows-bubble.png" width="380" alt="The Snart bubble on Windows"></p>
 
@@ -218,7 +218,7 @@ RELEASE=1 scripts/build.sh      # makes Snart-<version>-Windows-x64.exe and -ARM
 - Your sign-in and any keys are kept in files only your Mac user can read, never in logs or exports.
 - Meetings and notes are saved in `~/Library/Application Support/Snart` on your computer, never on our server.
 - English, French, Italian and German are heard on your Mac itself.
-- **With a Snart account**, audio and text pass through Snart's server in the EU, which keeps none of it, to: Sarvam AI (hearing Indian languages), ElevenLabs (hearing Vietnamese and on Windows, and your voice) and Anthropic's Claude (translation and notes). The full list is in the [privacy policy](https://snart.cognivexai.eu/privacy/).
+- **With a Snart account**, audio and text pass through Snart's server in the EU, which keeps none of it, to: Sarvam AI (hearing Tamil and Hindi), ElevenLabs (hearing Vietnamese and on Windows, and your voice) and Anthropic's Claude (translation and notes). The full list is in the [privacy policy](https://snart.cognivexai.eu/privacy/).
 - **With your own keys**, they go straight to the services you set up, without our server.
 - Google Translate gives quick first translations of short lines, straight from the app.
 
@@ -233,8 +233,8 @@ Cicada is a full meeting assistant built around Chinese and English meetings. Sn
 | | Cicada | Snart |
 |---|---|---|
 | Use case | Following and recording meetings | Talking both ways on a call, in your own voice |
-| Languages | Chinese, English, Japanese, Korean, Spanish, French, German, Portuguese | 14: English, French, Italian, German, Vietnamese and nine Indian languages, any pair |
-| Indian languages | Not supported | Heard by Sarvam AI (with a Snart account), Tamil and Tanglish spoken back the way people talk |
+| Languages | Chinese, English, Japanese, Korean, Spanish, French, German, Portuguese | 7: English, French, Italian, German, Vietnamese, Tamil and Hindi, any pair |
+| Tamil and Hindi | Not supported | Heard by Sarvam AI (with a Snart account), Tamil and Tanglish spoken back the way people talk |
 | Your voice | Built-in voices and a voice clone through Ling | Your ElevenLabs voice clone, or 6 natural voices |
 | AI service | Ling and other providers | A Snart account (no keys), or Anthropic, OpenAI, OpenRouter or your own |
 | Speech clean-up | No | Fillers, stutters and self-corrections tidied before translating |

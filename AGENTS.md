@@ -1,11 +1,11 @@
 # AGENTS.md
 
-Snart is a CognivexAI Mac app (Windows port in `windows/`): live subtitles in your language for a call in theirs, and what you say spoken into it in theirs, in your own ElevenLabs voice, in 14 languages. It is a fork of Cicada (wquguru/cicada, Apache-2.0); the Swift target and many comments still say Cicada or 知了, which is the code's history, not the product name.
+Snart is a CognivexAI Mac app (Windows port in `windows/`): live subtitles in your language for a call in theirs, and what you say spoken into it in theirs, in your own ElevenLabs voice, in 7 languages. It is a fork of Cicada (wquguru/cicada, Apache-2.0); the Swift target and many comments still say Cicada or 知了, which is the code's history, not the product name.
 
 ## Scope
 
-- The Mac app (menu bar) is the reference; `windows/` follows it (seven languages so far). Settings show two pages: AI Service and Voice (`SettingsSection.simple`). Other pages stay in the code for what opens them, redirected by `SettingsSection.shown(for:)`.
-- 14 languages (`sourceLanguages`), one pair at a time: yours and theirs (`AppModel.setLanguages`). English, French, Italian and German are heard on the Mac; the rest by a service (`Lang.heardByService`): through a Snart account the server sends Indian languages to Sarvam and Vietnamese to ElevenLabs Scribe; with your own keys, ElevenLabs Scribe.
+- The Mac app (menu bar) is the reference; `windows/` follows it. Settings show two pages: AI Service and Voice (`SettingsSection.simple`). Other pages stay in the code for what opens them, redirected by `SettingsSection.shown(for:)`.
+- 7 languages (`sourceLanguages`), one pair at a time: yours and theirs (`AppModel.setLanguages`). English, French, Italian and German are heard on the Mac; the rest by a service (`Lang.heardByService`): through a Snart account the server sends Tamil and Hindi to Sarvam and Vietnamese to ElevenLabs Scribe; with your own keys, ElevenLabs Scribe.
 - Nothing the user does needs the Terminal.
 
 ## Hard rules

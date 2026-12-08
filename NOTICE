@@ -5,8 +5,8 @@ Cicada is copyright its authors (wquguru and contributors).
 
 This product is a modified version of Cicada (知了), https://github.com/wquguru/cicada,
 licensed under the Apache License, Version 2.0 (see LICENSE). Changes by CognivexAI include
-the name and icon, a two-way interpreting setup for 14 languages (English, French, Italian, German,
-Vietnamese and nine Indian languages), a Snart account and server, ElevenLabs voices, spoken-text
+the name and icon, a two-way interpreting setup for 7 languages (English, French, Italian, German,
+Vietnamese, Tamil and Hindi), a Snart account and server, ElevenLabs voices, spoken-text
 clean-up, and the removal of meeting sharing; updates come from Snart's own releases, never from the
 original project's servers.
 

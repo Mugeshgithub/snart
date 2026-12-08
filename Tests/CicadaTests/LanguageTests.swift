@@ -32,11 +32,11 @@ import Testing
     }
 
     @Test func snartsSevenLanguagesWithTamilVietnameseAndHindiHeardByTheService() {
-        let all = ["en", "fr", "it", "de", "ta", "vi", "hi", "ml", "te", "kn", "bn", "mr", "gu", "pa"]
+        let all = ["en", "fr", "it", "de", "ta", "vi", "hi"]
         #expect(sourceLanguages.map(\.code) == all)
         #expect(targetLanguages.map(\.code) == all)
         // The Mac's speech analyzer has no Tamil, Vietnamese or Hindi model: ElevenLabs hears them.
-        #expect(sourceLanguages.filter(\.cloud).map(\.code) == ["ta", "vi", "hi", "ml", "te", "kn", "bn", "mr", "gu", "pa"])
+        #expect(sourceLanguages.filter(\.cloud).map(\.code) == ["ta", "vi", "hi"])
         // Tamil presses still run through a Mac model, whose words are dropped.
         #expect(sourceLanguages.first { $0.code == "ta" }?.recognizerLocale == "en-US")
         #expect(sourceLanguages.first { $0.code == "de" }?.recognizerLocale == "de-DE")

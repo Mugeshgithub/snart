@@ -13,8 +13,8 @@ struct Lang: Equatable {
     let code: String
 }
 
-// Snart's languages. Tamil, Vietnamese, Hindi and the other Indian languages have no speech model in the
-// Mac's speech analyzer: a service hears them (`Lang.cloud`; through Snart, Sarvam hears the Indian ones).
+// Snart's languages. Tamil, Vietnamese and Hindi have no speech model in the Mac's speech analyzer:
+// a service hears them (`Lang.cloud`; through Snart, Sarvam hears Tamil and Hindi).
 let sourceLanguages: [Lang] = [
     .init(name: "English", locale: "en-US", code: "en"),
     .init(name: "French", locale: "fr-FR", code: "fr"),
@@ -23,13 +23,6 @@ let sourceLanguages: [Lang] = [
     .init(name: "Tamil", locale: "ta-IN", code: "ta"),
     .init(name: "Vietnamese", locale: "vi-VN", code: "vi"),
     .init(name: "Hindi", locale: "hi-IN", code: "hi"),
-    .init(name: "Malayalam", locale: "ml-IN", code: "ml"),
-    .init(name: "Telugu", locale: "te-IN", code: "te"),
-    .init(name: "Kannada", locale: "kn-IN", code: "kn"),
-    .init(name: "Bengali", locale: "bn-IN", code: "bn"),
-    .init(name: "Marathi", locale: "mr-IN", code: "mr"),
-    .init(name: "Gujarati", locale: "gu-IN", code: "gu"),
-    .init(name: "Punjabi", locale: "pa-IN", code: "pa"),
 ]
 
 let targetLanguages: [Lang] = [
@@ -40,21 +33,14 @@ let targetLanguages: [Lang] = [
     .init(name: "Tamil", locale: "ta", code: "ta"),
     .init(name: "Vietnamese", locale: "vi", code: "vi"),
     .init(name: "Hindi", locale: "hi", code: "hi"),
-    .init(name: "Malayalam", locale: "ml", code: "ml"),
-    .init(name: "Telugu", locale: "te", code: "te"),
-    .init(name: "Kannada", locale: "kn", code: "kn"),
-    .init(name: "Bengali", locale: "bn", code: "bn"),
-    .init(name: "Marathi", locale: "mr", code: "mr"),
-    .init(name: "Gujarati", locale: "gu", code: "gu"),
-    .init(name: "Punjabi", locale: "pa", code: "pa"),
 ]
 
 extension Lang {
     /// Heard by a service, not on the Mac.
     var cloud: Bool { Self.heardByService.contains(code) }
-    static let heardByService: Set<String> = ["ta", "vi", "hi", "ml", "te", "kn", "bn", "mr", "gu", "pa"]
+    static let heardByService: Set<String> = ["ta", "vi", "hi"]
     /// Indian scripts: about four times the tokens of English for the same words.
-    static let indicScripts: Set<String> = ["ta", "hi", "ml", "te", "kn", "bn", "mr", "gu", "pa"]
+    static let indicScripts: Set<String> = ["ta", "hi"]
     /// The Mac model a press still runs through when the language is heard by the service: its words
     /// are thrown away, it only keeps the press flowing (`SpeakEngine`).
     var recognizerLocale: String { cloud ? "en-US" : locale }
