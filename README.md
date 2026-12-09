@@ -59,6 +59,8 @@ Your meetings and notes stay on your computer either way.
 
 ## Set it up in 5 minutes
 
+<p align="center"><a href="https://snart.cognivexai.eu/download/#setup-title"><img src="docs/images/setup-video.png" width="240" alt="Watch the 35-second setup video"></a><br><sub>The whole setup in 35 seconds (opens the video on snart.cognivexai.eu)</sub></p>
+
 ### 1. Install
 
 1. Download **Snart-…-macOS-AppleSilicon.dmg** from the [latest release](https://github.com/Mugeshgithub/snart/releases/latest) or from [snart.cognivexai.eu](https://snart.cognivexai.eu).
