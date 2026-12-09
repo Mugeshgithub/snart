@@ -155,6 +155,23 @@ extension KeyFiles.SnartAccountTests {
         #expect(account.pickedVoice == ElevenLabs.stock[3].id)
     }
 
+    @Test func theCloneComesBackWithPro() async {
+        defer { AIKey.remove(SnartAccount.tokenFile); UserDefaults.standard.removeObject(forKey: "snartWantsClone") }
+        let account = signedIn()
+        account.choose(voice: "clone-1")
+        SnartStub.reset { _ in (200, #"{"email":"a@b.eu","plan":"free","secondsLeft":1800,"voices":{},"cloneVoiceId":null,"hasClone":true}"#) }
+        await account.refresh()
+        #expect(account.pickedVoice == ElevenLabs.stock[0].id)
+        SnartStub.reset { _ in (200, #"{"email":"a@b.eu","plan":"pro","secondsLeft":14000,"voices":{},"cloneVoiceId":"clone-1"}"#) }
+        await account.refresh()
+        #expect(account.pickedVoice == "clone-1")
+        #expect(SnartAccount.voice == "clone-1")
+        // A stock voice picked by hand stays, Pro or not.
+        account.choose(voice: ElevenLabs.stock[4].id)
+        await account.refresh()
+        #expect(account.pickedVoice == ElevenLabs.stock[4].id)
+    }
+
     // MARK: A clone kept on Free
 
     @Test func hasCloneIsParsedOnEveryPlan() {

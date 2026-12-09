@@ -401,6 +401,18 @@ final class SnartAccount: ObservableObject {
     @Published var pickedVoice: String = UserDefaults.standard.string(forKey: "snartVoice") ?? "" {
         didSet { UserDefaults.standard.set(pickedVoice, forKey: "snartVoice") }
     }
+    /// The user's own choice of their clone, kept while Pro lapses: a stock voice stands in, and the
+    /// clone comes back when Pro does. Unset counts as yes: a clone is recorded to be used.
+    private var wantsClone: Bool {
+        get { UserDefaults.standard.object(forKey: "snartWantsClone") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "snartWantsClone") }
+    }
+
+    /// The user picks a voice: a stock one, or their clone.
+    func choose(voice id: String) {
+        pickedVoice = id
+        wantsClone = !ElevenLabs.isStock(id)
+    }
 
     /// Debug only (`snartSim`): show the UI as this account, in memory; nothing is sent or saved.
     @Published private(set) var simulated = false
@@ -572,6 +584,10 @@ final class SnartAccount: ObservableObject {
         if !ElevenLabs.isStock(pickedVoice), !(me.plan == .pro && pickedVoice == me.cloneVoiceId) {
             pickedVoice = ElevenLabs.stock[0].id
         }
+        // Pro again (or the clone made elsewhere): their own voice, unless they picked a stock one.
+        if me.plan == .pro, let c = me.cloneVoiceId, wantsClone, pickedVoice != c {
+            pickedVoice = c
+        }
     }
 
     // MARK: Your own voice
@@ -589,7 +605,7 @@ final class SnartAccount: ObservableObject {
             UserDefaults.standard.set(id, forKey: "snartClone")
             await refresh()
             // Chosen by itself: that is why they recorded it.
-            if plan == .pro, cloneVoiceId == id { pickedVoice = id }
+            if plan == .pro, cloneVoiceId == id { choose(voice: id) }
             return nil
         } catch let failure as SnartAPI.Failure {
             observe(failure)

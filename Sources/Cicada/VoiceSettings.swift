@@ -166,11 +166,11 @@ struct VoiceSettings: View {
                 PillMenu(value: clone || cloneAsked ? "Your own clone" : name,
                          options: ElevenLabs.stock.map { ($0.id, $0.name) } + [(Self.clone, account.plan == .pro ? "Your own clone" : "Your own clone · Pro")]) { id in
                     if id == Self.clone {
-                        if account.plan == .pro, let c = account.cloneVoiceId { account.pickedVoice = c; cloneAsked = false }
+                        if account.plan == .pro, let c = account.cloneVoiceId { account.choose(voice: c); cloneAsked = false }
                         else if account.plan == .pro { cloneSheet = true; return }
                         else { cloneAsked = true }
                     } else {
-                        account.pickedVoice = id
+                        account.choose(voice: id)
                         cloneAsked = false
                     }
                     model.setVoiceEverywhere(ElevenLabs.id, also: model.theirCode)
