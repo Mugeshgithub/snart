@@ -465,9 +465,9 @@ sealed partial class SettingsWindow : Window
         var a = app.Account;
         var info = a.Info;
         var plan = info is null ? a.Reading
-            : info.Pro ? "Pro · 4 hours a month and your own clone" : "Free · 30 minutes a month, six voices";
+            : info.Pro ? "Pro · 3 hours a month and your own clone" : "Free · 30 minutes a month, six voices";
         var left = info is null ? "" : a.OutOfMinutes || info.SecondsLeft <= 0 ? "No minutes left this month" : SnartAccount.Left(info.SecondsLeft) + " left this month";
-        var buttons = new List<UIElement> { Ui.Button("Add an hour · €3", () => _ = app.Buy("hour"), height: 32) };
+        var buttons = new List<UIElement> { Ui.Button("Add 30 min · €3", () => _ = app.Buy("hour"), height: 32) };
         if (info?.Pro != true) buttons.Add(Ui.Button("Go Pro", () => _ = app.Buy("pro"), Ui.Kind.Primary, height: 32));
         // Nothing read and the last try failed: a way to try again, not a wait that never ends.
         FrameworkElement retry = info is null && a.ReadFailed ? Ui.LinkText("Try again", app.RetryAccount, 12) : new Border();
@@ -487,7 +487,7 @@ sealed partial class SettingsWindow : Window
         FrameworkElement foot = app.CheckoutNote is { } note
             ? Ui.Text(note, 12, note == SnartAccount.Opening ? Palette.Secondary : Palette.WarnIcon)
             : info?.Pro == true ? ProLine(info)
-            : Ui.Helper("Pro is €12 a month: 4 hours and your own voice. Extra hours €3. Your own keys stay on this PC for after you sign out.");
+            : Ui.Helper("Pro is €12 a month: 3 hours and your own voice. 30 extra minutes €3. Your own keys stay on this PC for after you sign out.");
         foot.Margin = new Thickness(6, 4, 0, 0);
         yield return foot;
     }

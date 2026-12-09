@@ -185,7 +185,7 @@ struct SetupView: View {
             heading("How do you want to use Snart?", "Pick one to start. You can change it any time in Settings.")
             VStack(spacing: 8) {
                 planCard(.free, "Free", "€0", "30 minutes a month · 6 natural voices · sign in with your email")
-                planCard(.pro, "Pro", "€12 a month", "4 hours a month · your own cloned voice · extra hours €3")
+                planCard(.pro, "Pro", "€12 a month", "3 hours a month · your own cloned voice · 30 extra minutes €3")
                 planCard(.keys, "Your own keys", "No limit", "Bring an AI key and an ElevenLabs key · you pay them directly")
             }
         }
@@ -243,7 +243,7 @@ struct SetupView: View {
                 row("person.crop.circle", account.email ?? "Signed in", accountLine) { ok }
                 if account.plan == .free {
                     Divider().opacity(0.5)
-                    row("star", "Pro · €12 a month", "4 hours a month and your own cloned voice") {
+                    row("star", "Pro · €12 a month", "3 hours a month and your own cloned voice") {
                         if model.setupPlan == .pro { primary("Go Pro") { account.checkout(.pro) } }
                         else { secondary("Go Pro") { account.checkout(.pro) } }
                     }

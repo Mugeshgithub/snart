@@ -4337,7 +4337,7 @@ static class Tests
         var gone = Account(new SnartServer((_, _) => Answer(HttpStatusCode.Unauthorized, "{\"error\":\"signed_out\"}")), "tok");
         Equal("You're signed out. Sign in again first.", await gone.CancelPro(keep: false), "signed out");
 
-        Equal("Renews every month. Extra hours €3.", SnartAccount.ProLine(null), "renewing");
+        Equal("Renews every month. 30 extra minutes €3.", SnartAccount.ProLine(null), "renewing");
         var line = SnartAccount.ProLine(ends);
         Check(Regex.IsMatch(line, @"^Pro until [12] Jan, then Free\. It won't renew\.$"), "cancelled: " + line);
         Check(!(SnartAccount.CancelProText + line).Contains('\u2014'), "no em dashes");
@@ -4612,6 +4612,9 @@ static class Tests
         Equal(null, SnartAccount.SettledVoice("EXAVITQu4vr4xnSDxMaL", "c-new", account.Info with { Plan = "free" }), "a stock choice stays");
         Equal(null, SnartAccount.SettledVoice("my-elevenlabs-clone", "c-new", account.Info with { Plan = "free" }), "a clone of the user's own ElevenLabs account stays");
         Equal(null, SnartAccount.SettledVoice("c-new", "c-new", null), "account not read: leave it");
+        Equal("c-new", SnartAccount.SettledVoice("Xb7hH8MSUJpSbSDYk0k2", "c-new", account.Info, wantsClone: true), "Pro again: their own voice back");
+        Equal(null, SnartAccount.SettledVoice("EXAVITQu4vr4xnSDxMaL", "c-new", account.Info, wantsClone: false), "a stock voice picked by hand stays on Pro");
+        Equal(null, SnartAccount.SettledVoice("Xb7hH8MSUJpSbSDYk0k2", "c-new", account.Info with { Plan = "free" }, wantsClone: true), "still free: the stock voice stays");
 
         Equal(SnartAccount.Result.Sent, await account.DeleteClone(), "deleted");
         var del = server.Seen.Last(x => x.Path == "/api/clone");

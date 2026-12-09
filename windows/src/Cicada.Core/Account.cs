@@ -16,7 +16,7 @@ public sealed record AccountInfo(string Email, string Plan, int SecondsLeft, IRe
 }
 
 /// Snart's sign-in mode: no keys, the server translates, hears and speaks, and counts minutes.
-/// Free is 30 minutes a month with the six stock voices; Pro 4 hours and the user's own clone.
+/// Free is 30 minutes a month with the six stock voices; Pro 3 hours and the user's own clone.
 /// The session token is a sealed key file like the AI service's (`ai-key-snart-session`, through
 /// AIKey): never in settings, logs or exports. Bringing your own keys works as before whenever
 /// nobody is signed in. Every call sends the token and this PC's device hash.
@@ -401,10 +401,10 @@ public sealed class SnartAccount
     /// Free with a voice saved from Pro: not used, and not kept for ever.
     public const string KeptCloneLine = "Kept 30 days after Pro, then deleted.";
 
-    /// "Renews every month. Extra hours €3." or "Pro until 2 Jan, then Free. It won't renew."
+    /// "Renews every month. 30 extra minutes €3." or "Pro until 2 Jan, then Free. It won't renew."
     public static string ProLine(DateTimeOffset? endsAt) => endsAt is { } d
         ? $"Pro until {d.ToLocalTime().ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)}, then Free. It won't renew."
-        : "Renews every month. Extra hours €3.";
+        : "Renews every month. 30 extra minutes €3.";
 
     /// "2027-01-02T10:00:00.000Z", with or without the milliseconds; null for anything else.
     public static DateTimeOffset? Date(string? s) =>
@@ -548,10 +548,13 @@ public sealed class SnartAccount
     /// once it is the choice (`knownClone` is the last one the server gave), falls back to Alice
     /// when the plan is no longer Pro or the voice is gone. Anything else (a stock voice, a clone
     /// id of the user's own ElevenLabs account) is left alone.
-    public static string? SettledVoice(string chosen, string knownClone, AccountInfo? info)
+    public static string? SettledVoice(string chosen, string knownClone, AccountInfo? info, bool wantsClone = false)
     {
         chosen = chosen.Trim();
-        if (info is null || chosen.Length == 0 || chosen != knownClone) return null;
+        if (info is null || chosen.Length == 0) return null;
+        // Pro again with the clone they had chosen: a stock voice stood in, their own voice comes back.
+        if (wantsClone && info.Pro && info.CloneVoiceId is { Length: > 0 } c && chosen != c && ElevenLabsClient.IsStock(chosen)) return c;
+        if (chosen != knownClone) return null;
         return info.Pro && info.CloneVoiceId == chosen ? null : ElevenLabsClient.Stock[0].Id;
     }
 

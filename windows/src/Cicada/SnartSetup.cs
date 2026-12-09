@@ -158,7 +158,7 @@ sealed class SnartSetup : Window
     UIElement ChoosePlan() => Stack(14, Heading("How do you want to use Snart?", "Pick one to start. You can change it any time in Settings."),
         Stack(8,
             PlanCard(Plan.Free, "Free", "€0", "30 minutes a month · 6 natural voices · sign in with your email"),
-            PlanCard(Plan.Pro, "Pro", "€12 a month", "4 hours a month · your own cloned voice · extra hours €3"),
+            PlanCard(Plan.Pro, "Pro", "€12 a month", "3 hours a month · your own cloned voice · 30 extra minutes €3"),
             PlanCard(Plan.Keys, "Your own keys", "No limit", "Bring an AI key and an ElevenLabs key · you pay them directly")));
 
     Button PlanCard(Plan p, string name, string price, string detail)
@@ -242,7 +242,7 @@ sealed class SnartSetup : Window
             var go = plan == Plan.Pro ? Primary("Go Pro", () => _ = app.Buy("pro")) : Secondary("Go Pro", () => _ = app.Buy("pro"));
             if (plan == Plan.Pro) { go.MinWidth = 0; go.Height = 30; }
             rows.Add(Line());
-            rows.Add(Row(Icons.Mic, "Pro · €12 a month", "4 hours a month and your own cloned voice", go));
+            rows.Add(Row(Icons.Mic, "Pro · €12 a month", "3 hours a month and your own cloned voice", go));
         }
         var stack = Stack(16, Heading("You're signed in", "Change your plan any time in Settings."), CardOf([.. rows]));
         if (app.CheckoutNote is { } why)

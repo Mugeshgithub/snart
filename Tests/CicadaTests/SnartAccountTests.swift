@@ -129,7 +129,7 @@ extension KeyFiles {
         #expect(ends?.proEndsAt == Date(timeIntervalSince1970: 1_798_884_000))
         #expect(SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"pro","secondsLeft":60,"proEndsAt":"2027-01-02T10:00:00Z"}"#.utf8))?.proEndsAt != nil)
         #expect(SnartMe.parse(Data(#"{"email":"a@b.eu","plan":"pro","secondsLeft":60,"proEndsAt":null}"#.utf8))?.proEndsAt == nil)
-        #expect(AccountCard.proLine(endsAt: nil) == "Renews every month. Extra hours €3.")
+        #expect(AccountCard.proLine(endsAt: nil) == "Renews every month. 30 extra minutes €3.")
     }
 
     @Test func hearIsMultipartWithFileAndLanguage() {

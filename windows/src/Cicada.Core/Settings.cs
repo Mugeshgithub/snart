@@ -91,6 +91,9 @@ public sealed class AppSettings
     /// The last own voice Snart's server made for this account: chosen automatically, and replaced
     /// by a stock voice when the plan no longer covers it (SnartAccount.SettledVoice).
     [JsonPropertyName("accountCloneVoice")] public string AccountCloneVoice { get; set; } = "";
+    /// The user chose their own voice over a stock one: kept while Pro lapses, so the clone comes
+    /// back with Pro. A clone is recorded to be used, so it starts true.
+    [JsonPropertyName("wantsAccountClone")] public bool WantsAccountClone { get; set; } = true;
     /// The voice for each language the room hears ("en" → "ming:US_Emma", or "system").
     [JsonPropertyName("speakVoices")] public Dictionary<string, string> SpeakVoices { get; set; } = [];
     /// The one-time "知了还在听" notice after the panel is first collapsed while listening.

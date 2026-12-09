@@ -1485,6 +1485,7 @@ sealed partial class Controller
     {
         if (key.Trim().Length > 0) Key.Save(key.Trim(), ElevenLabsClient.Service);
         Settings.ElevenVoice = voice.Trim();
+        Settings.WantsAccountClone = !ElevenLabsClient.IsStock(Settings.ElevenVoice);
         Settings.Save();
         Changed();
     }

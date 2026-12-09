@@ -140,9 +140,9 @@ sealed partial class Controller
     void SettleVoice()
     {
         var changed = false;
-        if (SnartAccount.SettledVoice(Settings.ElevenVoice, Settings.AccountCloneVoice, Account.Info) is { } v)
+        if (SnartAccount.SettledVoice(Settings.ElevenVoice, Settings.AccountCloneVoice, Account.Info, Settings.WantsAccountClone) is { } v)
         {
-            Log.Debug("account: own voice no longer on the plan, back to a stock voice");
+            Log.Debug(ElevenLabsClient.IsStock(v) ? "account: own voice no longer on the plan, back to a stock voice" : "account: Pro again, back to the own voice");
             Settings.ElevenVoice = v;
             changed = true;
         }
@@ -158,6 +158,7 @@ sealed partial class Controller
         {
             Settings.AccountCloneVoice = id;
             Settings.ElevenVoice = id;
+            Settings.WantsAccountClone = true;
             Settings.Save();
             Changed();
             AccountChanged?.Invoke();
@@ -179,7 +180,7 @@ sealed partial class Controller
     {
         await Account.Refresh();
         if (!Account.OutOfMinutes) { StartListening(source); return; }
-        Toast("No minutes left this month", Account.Info?.Pro == true ? "Add an hour (€3) to keep going." : "Go Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
+        Toast("No minutes left this month", Account.Info?.Pro == true ? "Add 30 minutes (€3) to keep going." : "Go Pro for 3 hours a month.", () => _ = Buy(UpgradeItem));
         ShowNotes();
     }
 
@@ -251,7 +252,7 @@ sealed partial class Controller
         endingForMinutes = true;
         beats.Stop();
         Log.Debug("account: minutes used up, ending the meeting after the current sentence");
-        Toast(Account.Info?.Pro == true ? "Your hours are used up." : "Your free minutes are used up.", Account.Info?.Pro == true ? "Add an hour (€3) to keep going." : "Go Pro for 4 hours a month.", () => _ = Buy(UpgradeItem));
+        Toast(Account.Info?.Pro == true ? "Your hours are used up." : "Your free minutes are used up.", Account.Info?.Pro == true ? "Add 30 minutes (€3) to keep going." : "Go Pro for 3 hours a month.", () => _ = Buy(UpgradeItem));
         _ = EndWhenQuiet();
     }
 

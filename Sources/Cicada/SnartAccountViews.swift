@@ -46,7 +46,7 @@ struct AccountCard: View {
             SettingsRow(title: account.email ?? "Signed in", detail: Self.line(plan: account.plan, minutes: account.minutesLeft)) {
                 HStack(spacing: 6) {
                     if account.plan == .free { SoftButton("Go Pro", dark: true) { account.checkout(.pro) } }
-                    SoftButton("Add an hour · €3") { account.checkout(.hour) }
+                    SoftButton("Add 30 min · €3") { account.checkout(.hour) }
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
@@ -66,7 +66,7 @@ struct AccountCard: View {
                         }
                     }
                 } else {
-                    Text("Pro is €12 a month: 4 hours and your own voice. Extra hours €3.")
+                    Text("Pro is €12 a month: 3 hours and your own voice. 30 extra minutes €3.")
                         .font(.system(size: 11)).foregroundStyle(Palette.tertiary).lineLimit(1)
                 }
                 // Quiet text buttons: leaving is always possible, never the loud choice.
@@ -111,9 +111,9 @@ struct AccountCard: View {
 
     static let renewHint = "You keep Pro until the end of the month you paid for. No more charges after that."
 
-    /// "Renews every month. Extra hours €3." or "Pro until 2 Jan, then Free. It won't renew."
+    /// "Renews every month. 30 extra minutes €3." or "Pro until 2 Jan, then Free. It won't renew."
     static func proLine(endsAt: Date?) -> String {
-        guard let endsAt else { return "Renews every month. Extra hours €3." }
+        guard let endsAt else { return "Renews every month. 30 extra minutes €3." }
         return "Pro until \(endsAt.formatted(.dateTime.day().month(.abbreviated))), then Free. It won't renew."
     }
 
