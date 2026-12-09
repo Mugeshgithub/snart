@@ -99,7 +99,7 @@ sealed partial class Controller
     /// What more minutes cost now: Pro for a free account, an hour for Pro.
     public string UpgradeItem => Account.Info?.Pro == true ? "hour" : "pro";
 
-    /// Go Pro / Add an hour on its way, or why it didn't open: shown beside the buttons, so a click
+    /// Go Pro / Add 30 min on its way, or why it didn't open: shown beside the buttons, so a click
     /// is never met with nothing.
     public string? CheckoutNote { get; private set; }
 

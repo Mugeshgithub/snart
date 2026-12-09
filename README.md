@@ -40,7 +40,7 @@ Snart is a modified version of Cicada, shared under the same Apache 2.0 license.
 | | **Snart account** | **Your own keys** |
 |---|---|---|
 | Setup | Sign in with your email (a 6-digit code). Nothing else. | Paste an AI key (Anthropic, OpenAI or OpenRouter) and an ElevenLabs key and voice. |
-| Cost | **Free:** 30 minutes a month per computer, 6 voices. **Pro:** €12 a month for 4 hours and your own cloned voice; extra hours €3. | No limit from us; you pay the providers directly. |
+| Cost | **Free:** 30 minutes a month per computer, 6 voices. **Pro:** €12 a month for 3 hours and your own cloned voice; 30 extra minutes €3. | No limit from us; you pay the providers directly. |
 | Where audio goes | Through Snart's server in the EU to its providers (see [Privacy](#privacy)). | Straight from your computer to the providers you chose. |
 
 Your meetings and notes stay on your computer either way.

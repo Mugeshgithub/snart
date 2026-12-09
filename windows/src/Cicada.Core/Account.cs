@@ -344,7 +344,7 @@ public sealed class SnartAccount
 
     /// The checkout page for "pro" or "hour", to open in the browser; when it couldn't be had, why
     /// instead, to show beside the buttons.
-    /// The website's upgrade page (Pro and an extra hour side by side), signed in by a one-time code;
+    /// The website's upgrade page (Pro and extra time side by side), signed in by a one-time code;
     /// `item` only picks which button has the focus, as on the Mac.
     public async Task<(string? Url, string? Problem)> Checkout(string item, CancellationToken cancel = default)
     {

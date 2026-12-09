@@ -143,7 +143,7 @@ struct SnartAPI {
     func endRequest(meeting: UUID) -> URLRequest { request("POST", "meeting/end", json: ["meeting": meeting.uuidString.lowercased()]) }
     /// Everything: the account, its voice and its subscription.
     func deleteAccountRequest() -> URLRequest { request("DELETE", "account", timeout: 60) }
-    /// The website's upgrade page for this account (Pro and an extra hour side by side), signed in
+    /// The website's upgrade page for this account (Pro and extra time side by side), signed in
     /// by a one-time code: `item` only picks which button has the focus.
     func checkoutRequest(_ item: Checkout) -> URLRequest { request("POST", "upgrade/link", json: ["item": item.rawValue]) }
     /// Cancels Pro at the end of the paid period, or with `keep` undoes that.

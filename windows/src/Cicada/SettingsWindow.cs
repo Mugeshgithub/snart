@@ -482,7 +482,7 @@ sealed partial class SettingsWindow : Window
         footer.Children.Add(right);
         footer.Children.Add(Ui.Row(6, Quiet("Sign out", () => app.AskSignOut(this)), Ui.Text("·", 12, Palette.Tertiary, wrap: false), Quiet("Sign out everywhere", () => app.AskSignOut(this, all: true))));
         yield return footer;
-        // While Go Pro / Add an hour works, or when it failed, that line takes the helper's place.
+        // While Go Pro / Add 30 min works, or when it failed, that line takes the helper's place.
         // On Pro, when it renews or ends instead.
         FrameworkElement foot = app.CheckoutNote is { } note
             ? Ui.Text(note, 12, note == SnartAccount.Opening ? Palette.Secondary : Palette.WarnIcon)
