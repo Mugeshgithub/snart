@@ -592,6 +592,8 @@ sealed partial class SettingsWindow : Window
             Card(null, L("按住说话"), keyHelp, keyControl),
             Card(null, "Hands-free", "Just talk. Snart speaks when you pause. Best with headphones.",
                 Ui.Switch(s.HandsFree, app.SetHandsFree, "Hands-free")),
+            Card(null, "Out loud, for people next to you", "No call: hold the talk key and your PC says it in their language. Take headphones off.",
+                Ui.Switch(s.OutLoud, app.SetOutLoud, "Out loud")),
             ElevenLabsCard());
         yield return Label(L("麦克风"));
         var mic = Card(null, L("译文送进会议"), cable ? L("在会议软件里把麦克风选成 CABLE Output") : L("需要装免费的 VB-Cable；装的时候 Windows 会请你确认"), cableControl);

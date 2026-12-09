@@ -899,7 +899,7 @@ sealed partial class Controller
     {
         if (!Settings.Speak || Speak.State is SpeakEngine.Phase.Recording or SpeakEngine.Phase.Translating) return;
         if (!Ling.HasKey) { Speak.Report(Ling.Config.IsLing ? L("需要 Ling key 才能说") : LF("需要 %@ 的 key 才能说", Ling.Config.Name)); return; }
-        if (Endpoints.Cable() is null) { Speak.Report(L("还没装虚拟麦克风，去设置里装一下")); return; }
+        if (!Settings.OutLoud && Endpoints.Cable() is null) { Speak.Report(L("还没装虚拟麦克风，去设置里装一下")); return; }
         // With a fake mic the WAV is what is sent; a dev talk mic still opens, to run the real capture.
         if (fakeMic is null || talkMic is not null)
         {
@@ -975,7 +975,7 @@ sealed partial class Controller
                 send: (pcm, aec) => Dispatch.BeginInvoke(() =>
                 {
                     if (pcm.Length < Segmenter.Rate * 3 / 10) { if (Speak.State == SpeakEngine.Phase.Recording) Speak.Cancel(); return; }
-                    _ = Speak.Speak(Wav.Bytes(pcm), new DeviceSpeaker(Endpoints.Cable), aec);
+                    _ = Speak.Speak(Wav.Bytes(pcm), VoiceSink(), aec);
                 }),
                 deaf: () => ReadAloud.Deaf);
             if (h.Error is null) { handsFree = h; Changed(); }
@@ -1025,6 +1025,18 @@ sealed partial class Controller
         await speaker.End();
     }
 
+    /// Where your translated voice goes: the call's virtual mic, or out loud for people next to you.
+    DeviceSpeaker VoiceSink() => Settings.OutLoud
+        ? new DeviceSpeaker(() => Endpoints.Default(Endpoints.Flow.Render))
+        : new DeviceSpeaker(Endpoints.Cable);
+
+    public void SetOutLoud(bool on)
+    {
+        Settings.OutLoud = on;
+        Settings.Save();
+        Changed();
+    }
+
     public void SetHandsFree(bool on)
     {
         Settings.HandsFree = on;
@@ -1062,15 +1074,18 @@ sealed partial class Controller
 
     void PressEnded()
     {
-        foreach (var r in roomSources) r.Muted = false;
-        if (Speak.State != SpeakEngine.Phase.Recording) return;
+        // Out loud the room mic would hear Snart's own voice: it stays muted until that is done.
+        void Unmute() { foreach (var r in roomSources) r.Muted = false; }
+        if (!Settings.OutLoud) Unmute();
+        if (Speak.State != SpeakEngine.Phase.Recording) { Unmute(); return; }
         var (recorded, echoCancelled) = StopTalkMic();
         var pcm = fakeMic is { } f ? Wav.Read(f) : recorded;
         // A tap, not a sentence.
-        if (pcm.Length < Segmenter.Rate * 3 / 10) { Speak.Cancel(); return; }
+        if (pcm.Length < Segmenter.Rate * 3 / 10) { Speak.Cancel(); Unmute(); return; }
         // Held but nothing said (a muted mic): Ming would make something up from the hiss.
-        if (pcm.Max(x => Math.Abs((int)x)) < 300) { Speak.Report(L("没听到你说话，没有发出去")); return; }
-        _ = Speak.Speak(Wav.Bytes(pcm), new DeviceSpeaker(Endpoints.Cable), echoCancelled);
+        if (pcm.Max(x => Math.Abs((int)x)) < 300) { Speak.Report(L("没听到你说话，没有发出去")); Unmute(); return; }
+        var spoken = Speak.Speak(Wav.Bytes(pcm), VoiceSink(), echoCancelled);
+        if (Settings.OutLoud) _ = spoken.ContinueWith(_ => Dispatch.BeginInvoke(Unmute));
     }
 
     public enum PreviewResult { Played, Stopped, NoSpeaker, NoVoice, FellBack, Failed }

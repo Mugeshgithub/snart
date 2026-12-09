@@ -71,6 +71,8 @@ public sealed class AppSettings
     [JsonPropertyName("speak")] public bool Speak { get; set; }
     /// Snart's hands-free: no key, a sentence goes when you pause (HandsFreeDetector).
     [JsonPropertyName("speakHandsFree")] public bool HandsFree { get; set; }
+    /// In person: the translation is said on the PC's own speakers, not into the call's virtual mic.
+    [JsonPropertyName("speakOutLoud")] public bool OutLoud { get; set; }
     /// Their side read aloud to you in your language with Windows' voice (ReadAloud). Off by default.
     [JsonPropertyName("readAloud")] public bool ReadAloud { get; set; }
     /// Signed in, Start asks first ("Start the call?"): ticking "Don't ask again" turns that off.
