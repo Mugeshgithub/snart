@@ -651,7 +651,8 @@ final class AppModel: ObservableObject {
     /// Switching the system mic only helps when there is a call to speak into.
     var wantsSystemMic: Bool {
         // 只听会议室: no call, and the talk key only says it's for online meetings.
-        settings.speakEnabled && settings.autoSystemMic && !settings.listensToRoom && virtualMic != nil
+        // Out loud there is no call to give a mic to.
+        settings.speakEnabled && settings.autoSystemMic && !settings.listensToRoom && virtualMic != nil && !speak.outLoud
     }
 
     func refreshSystemMic() {
@@ -1236,17 +1237,18 @@ final class AppModel: ObservableObject {
     }
 
     /// The room mic hears silence while the talk key is down, and a moment after, so your voice
-    /// doesn't come back as the room. The translation goes into the virtual mic, never the speakers,
-    /// so the room is heard again while it is translated and read out.
+    /// doesn't come back as the room. The translation goes into the virtual mic, so the room is heard
+    /// again while it is translated and read out; out loud, the room would hear Snart's own voice, so
+    /// it stays muted until the voice is done.
     private func muteRoomWhileSpeaking(_ phase: SpeakEngine.Phase) {
-        if phase == .listening {
+        if phase == .listening || (speak.outLoud && phase != .idle) {
             listen.setRoomMuted(true)
             roomListen.setRoomMuted(true)
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.speak.phase != .listening else { return }
+                guard let self, self.speak.phase != .listening, !(self.speak.outLoud && self.speak.phase != .idle) else { return }
                 self.listen.setRoomMuted(false)
                 self.roomListen.setRoomMuted(false)
             }
@@ -2899,8 +2901,8 @@ final class AppModel: ObservableObject {
             speakTestShown = true
             speakTester.start(arg == "voice" ? .voice : .sample)
         case "speakOutput":
-            // speakOutput:<part of a device name>, or empty for the virtual mic (automatic).
-            settings.speakOutput = arg.isEmpty ? "" : AudioDevices.outputs().first { $0.name.localizedCaseInsensitiveContains(arg) }?.uid ?? ""
+            // speakOutput:<part of a device name>, `speakers` for out loud, or empty for the virtual mic (automatic).
+            settings.speakOutput = arg.isEmpty ? "" : arg == SpeakEngine.outLoudChoice ? arg : AudioDevices.outputs().first { $0.name.localizedCaseInsensitiveContains(arg) }?.uid ?? ""
             applySystemMic()
             speak.resetOutput()
             debugLog("speak output=\(speak.outputDevice()?.name ?? "-")")

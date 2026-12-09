@@ -1098,10 +1098,16 @@ final class SpeakEngine {
         return voices.max(by: { $0.quality.rawValue < $1.quality.rawValue }) ?? AVSpeechSynthesisVoice(language: lang)
     }
 
-    /// Where a translation goes: a virtual mic, so only the people online hear it. Never the
-    /// speakers: the room already heard you, and a voice after yours only talks over it. A
-    /// `speakOutput` stored before this (the speakers, say) no longer counts. nil: none installed.
+    /// `speakOutput` for 面对面 (in person): the translation is said out loud on this Mac.
+    static let outLoudChoice = "speakers"
+    /// Talking to someone in the same room: no call, the Mac speaks your words to them.
+    var outLoud: Bool { settings.speakOutput == Self.outLoudChoice }
+
+    /// Where a translation goes: a virtual mic, so only the people online hear it; out loud, the
+    /// Mac's own output. Any other `speakOutput` stored before this (a real device by its id, say)
+    /// no longer counts. nil: none installed.
     func outputDevice() -> OutputDevice? {
+        if outLoud { return AudioDevices.defaultOutput.flatMap { $0.isVirtualMic ? nil : $0 } }
         let all = AudioDevices.outputs()
         if let d = all.first(where: { $0.uid == settings.speakOutput }), d.isVirtualMic { return d }
         return AudioDevices.preferredVirtual(all, channels: AudioDevices.outputChannels)

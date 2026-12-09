@@ -41,7 +41,8 @@ struct VoiceSettings: View {
                     if !macMicMatches {
                         SoftButton("Switch") { model.switchSystemMic() }
                     }
-                    PillMenu(value: outputName, options: [("", automaticOutput)] + model.outputs.filter(\.isVirtualMic).map { ($0.uid, $0.name) }) {
+                    PillMenu(value: outputName, options: [("", automaticOutput)] + model.outputs.filter(\.isVirtualMic).map { ($0.uid, $0.name) }
+                             + [(SpeakEngine.outLoudChoice, Self.outLoudName)]) {
                         settings.speakOutput = $0
                         model.applySystemMic()
                     }
@@ -87,17 +88,21 @@ struct VoiceSettings: View {
     private var automaticOutput: String {
         AudioDevices.preferredVirtual(model.outputs, channels: AudioDevices.outputChannels).map { "Automatic (\($0.name))" } ?? "Automatic"
     }
+    static let outLoudName = "Out loud, for people next to you"
     private var outputName: String {
-        model.outputs.first { !settings.speakOutput.isEmpty && $0.uid == settings.speakOutput }?.name ?? automaticOutput
+        if model.speak.outLoud { return Self.outLoudName }
+        return model.outputs.first { !settings.speakOutput.isEmpty && $0.uid == settings.speakOutput }?.name ?? automaticOutput
     }
 
     /// The Mac's mic is what a call in the browser hears: it must be the device the voice goes to.
     /// Re-read on each redraw (the model polls the system mic, so a change shows within seconds).
     private var macMicMatches: Bool {
+        if model.speak.outLoud { return true }
         guard let voice = model.speak.outputDevice() else { return true }
         return AudioDevices.defaultInput?.uid == voice.uid
     }
     private var macMicDetail: String {
+        if model.speak.outLoud { return "Your Mac says it in their language on \(model.speak.outputDevice()?.name ?? "its speakers"). Take headphones off" }
         guard let voice = model.speak.outputDevice() else { return "Your call app's mic must be this too" }
         if macMicMatches { return "Your Mac's mic is \(voice.name) too. In Chrome, check the mic icon in the address bar" }
         return "Your Mac's mic is \(AudioDevices.defaultInput?.name ?? "something else"), so the call won't hear you"
