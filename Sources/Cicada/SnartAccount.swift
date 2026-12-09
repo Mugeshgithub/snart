@@ -100,6 +100,8 @@ struct SnartAPI {
         /// ElevenLabs or OpenRouter refused: the service is busy, the account is fine.
         case upstream
         case tooLarge, busy, badAudio, alreadyPro
+        /// Free voices are at their limit for now (Pro can always make one).
+        case freeClonesFull
         /// Another service the server uses failed (mail, checkout, delete…): say so, let the user retry.
         case serviceFailed(String)
         case http(Int), network, parse
@@ -184,6 +186,13 @@ struct SnartAPI {
 
     /// The voice for `text`: raw 24 kHz mono 16-bit PCM, streamed.
     /// `language`: the text's, so the server picks a voice model that speaks it (Vietnamese).
+    /// The account's own voice saying a fixed sentence in `language`, on any plan (Free hears it too).
+    func clonePreviewRequest(language: String?) -> URLRequest {
+        var body: [String: Any] = [:]
+        if let language = language.map(ElevenLabs.languageCode), language.count == 2 { body["language"] = language }
+        return request("POST", "clone/preview", json: body)
+    }
+
     func speakRequest(text: String, voice: String, language: String? = nil) -> URLRequest {
         var body = ["text": text, "voice": voice]
         if let language = language.map(ElevenLabs.languageCode), language.count == 2 { body["language"] = language }
@@ -210,6 +219,7 @@ struct SnartAPI {
         case (409, "busy"): return .busy
         case (413, _): return .tooLarge
         case (502, "clone_failed"): return .cloneFailed
+        case (503, "free_clones_full"): return .freeClonesFull
         case (502, "upstream"): return .upstream
         case (502, let code?): return .serviceFailed(code)
         case (429, "slow_down"): return .slowDown
@@ -605,7 +615,7 @@ final class SnartAccount: ObservableObject {
             UserDefaults.standard.set(id, forKey: "snartClone")
             await refresh()
             // Chosen by itself: that is why they recorded it.
-            if plan == .pro, cloneVoiceId == id { choose(voice: id) }
+            if plan == .pro, cloneVoiceId == id { choose(voice: id) } else { wantsClone = true }
             return nil
         } catch let failure as SnartAPI.Failure {
             observe(failure)

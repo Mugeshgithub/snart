@@ -172,6 +172,28 @@ extension KeyFiles.SnartAccountTests {
         #expect(account.pickedVoice == ElevenLabs.stock[4].id)
     }
 
+    @Test func freeMakesAVoiceThatComesInWithPro() async {
+        defer { AIKey.remove(SnartAccount.tokenFile); UserDefaults.standard.removeObject(forKey: "snartWantsClone") }
+        let account = signedIn()
+        account.choose(voice: ElevenLabs.stock[2].id)
+        SnartStub.reset { path in
+            path.hasSuffix("/clone") ? (200, #"{"cloneVoiceId":"clone-1"}"#)
+                : (200, #"{"email":"a@b.eu","plan":"free","secondsLeft":1800,"voices":{},"cloneVoiceId":null,"hasClone":true}"#)
+        }
+        #expect(await account.createClone(audio: Data([1])) == nil)
+        // Free: made and kept, a stock voice still speaks on calls.
+        #expect(account.hasClone)
+        #expect(SnartAccount.voice == ElevenLabs.stock[2].id)
+        SnartStub.reset { _ in (200, #"{"email":"a@b.eu","plan":"pro","secondsLeft":10800,"voices":{},"cloneVoiceId":"clone-1"}"#) }
+        await account.refresh()
+        #expect(account.pickedVoice == "clone-1")
+    }
+
+    @Test func freeVoicesFullIsSaidPlainly() {
+        #expect(SnartAPI.failure(status: 503, data: Data(#"{"error":"free_clones_full"}"#.utf8)) == .freeClonesFull)
+        #expect(CloneUpload.say(.freeClonesFull).contains("go Pro"))
+    }
+
     // MARK: A clone kept on Free
 
     @Test func hasCloneIsParsedOnEveryPlan() {

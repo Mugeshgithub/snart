@@ -167,7 +167,7 @@ struct VoiceSettings: View {
                          options: ElevenLabs.stock.map { ($0.id, $0.name) } + [(Self.clone, account.plan == .pro ? "Your own clone" : "Your own clone · Pro")]) { id in
                     if id == Self.clone {
                         if account.plan == .pro, let c = account.cloneVoiceId { account.choose(voice: c); cloneAsked = false }
-                        else if account.plan == .pro { cloneSheet = true; return }
+                        else if account.plan == .pro || !account.hasClone { cloneSheet = true; return }
                         else { cloneAsked = true }
                     } else {
                         account.choose(voice: id)
@@ -183,10 +183,10 @@ struct VoiceSettings: View {
                 keptCloneRow
             } else if cloneAsked && !clone {
                 HStack(spacing: 10) {
-                    Text("Your own clone comes with Pro, €12 a month.")
+                    Text("Record your voice and hear it free. Calls with it need Pro.")
                         .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
                     Spacer()
-                    SoftButton("Go Pro", dark: true) { account.checkout(.pro) }
+                    SoftButton("Create your voice", dark: true) { cloneSheet = true }
                 }
             }
         }
@@ -196,17 +196,19 @@ struct VoiceSettings: View {
         .sheet(isPresented: $deleteSheet) { DeleteVoiceView(account: account) { deleteSheet = false } }
     }
 
-    /// Free with a clone kept from Pro: it isn't used, the server deletes it 30 days after Pro ended
-    /// (the privacy policy), and it can always be erased sooner.
+    /// Free with a clone (made on Free, or kept from Pro): they can hear it, calls with it need Pro. The
+    /// server deletes it 7 days after it was made, or 30 after Pro ended (the privacy policy).
     static func showsKeptClone(plan: SnartMe.Plan, hasClone: Bool) -> Bool { plan == .free && hasClone }
 
     private var keptCloneRow: some View {
         HStack(spacing: 10) {
-            Text("Kept 30 days after Pro, then deleted.")
+            Text("Your voice is saved. Calls with it need Pro.")
                 .font(.system(size: 12)).foregroundStyle(Palette.tertiary)
             Spacer()
             Button("Delete my voice") { deleteSheet = true }
                 .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+            SoftButton(model.previewing == "own" ? L("播放中…") : "Hear it") { model.previewOwnVoice(language: model.theirCode) }
+                .disabled(model.previewing != nil)
             SoftButton("Go Pro", dark: true) { account.checkout(.pro) }
         }
     }

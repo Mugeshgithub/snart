@@ -1550,6 +1550,16 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The account's own clone, heard on this Mac in their language: on Free too, before going Pro.
+    func previewOwnVoice(language: String) {
+        previewing = "own"
+        Task {
+            await speak.speak(VoiceCatalog.sample(for: language), language: language, device: AudioDevices.defaultOutput,
+                              route: .stream({ _ in ElevenLabs.speech("", language: language, ownVoicePreview: true) }, parts: false))
+            if previewing == "own" { previewing = nil }
+        }
+    }
+
     func speakFromChanged() {
         objectWillChange.send()
         if settings.speakEnabled { Task { await speak.prepare() } }

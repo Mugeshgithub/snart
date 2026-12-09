@@ -145,7 +145,8 @@ enum ElevenLabs {
     }
 
     /// `text` as raw 24 kHz mono 16-bit PCM chunks, the format `SpeakEngine` plays a stream in.
-    static func speech(_ text: String, language: String? = nil) -> AsyncThrowingStream<Data, Error> {
+    /// `ownVoicePreview`: the account's clone saying the server's fixed sentence instead (any plan).
+    static func speech(_ text: String, language: String? = nil, ownVoicePreview: Bool = false) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { cont in
             let task = Task {
                 let snart = viaSnart
@@ -155,7 +156,8 @@ enum ElevenLabs {
                     // 1000 characters a call: a longer text goes in pieces, one after another.
                     guard let token = SnartAccount.token else { cont.finish(throwing: LingClient.Failure.noKey); return }
                     let voice = SnartAccount.voice
-                    reqs = SnartAudio.speakPieces(text).map { SnartAPI(token: token).speakRequest(text: $0, voice: voice, language: language) }
+                    reqs = ownVoicePreview ? [SnartAPI(token: token).clonePreviewRequest(language: language)]
+                        : SnartAudio.speakPieces(text).map { SnartAPI(token: token).speakRequest(text: $0, voice: voice, language: language) }
                 } else {
                     guard let key, let voice,
                           var url = URLComponents(string: "https://api.elevenlabs.io/v1/text-to-speech/\(voice)/stream")

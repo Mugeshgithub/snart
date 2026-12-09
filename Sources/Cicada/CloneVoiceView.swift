@@ -29,6 +29,7 @@ final class CloneUpload: ObservableObject {
     static func say(_ failure: SnartAPI.Failure) -> String {
         switch failure {
         case .needsPro: "Your own voice comes with Pro. No voice was made."
+        case .freeClonesFull: "Too many free voices right now. Try again tomorrow, or go Pro. Nothing was charged."
         case .needsConsent: "Tick the box first. No voice was made."
         case .badRequest: "That recording is empty. Record again. Nothing was charged."
         case .tooLarge: "That recording is over 4 MB. Record a shorter one. Nothing was charged."
@@ -111,7 +112,8 @@ struct CloneVoiceView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(verbatim: upload.phase == .done ? "Your voice is ready" : "Create your voice").font(.system(size: 18, weight: .bold))
-            Text(verbatim: upload.phase == .done ? "From now on they hear you in your own voice."
+            Text(verbatim: upload.phase == .done
+                 ? (account.plan == .pro ? "From now on they hear you in your own voice." : "Saved for 7 days. Go Pro and they hear you in it on calls.")
                  : "Somewhere quiet, read this aloud at your normal pace. About a minute is right.")
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary)
         }
@@ -230,12 +232,16 @@ struct CloneVoiceView: View {
     private var done: some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 28)).foregroundStyle(Palette.ok)
-            Text(verbatim: "Your voice is chosen for every language.").font(.system(size: 13))
+            Text(verbatim: account.plan == .pro ? "Your voice is chosen for every language." : "Hear it free. To use it on calls, go Pro.")
+                .font(.system(size: 13))
             Spacer()
-            SoftButton(model.previewing == ElevenLabs.id ? L("播放中…") : "Hear it") {
-                model.previewVoice(ElevenLabs.id, language: model.theirCode)
+            SoftButton(model.previewing == "own" ? L("播放中…") : "Hear it") {
+                model.previewOwnVoice(language: model.theirCode)
             }
             .disabled(model.previewing != nil)
+            if account.plan != .pro {
+                SoftButton("Go Pro", dark: true) { account.checkout(.pro) }
+            }
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.7)))
