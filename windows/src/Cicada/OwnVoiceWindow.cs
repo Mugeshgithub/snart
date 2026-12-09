@@ -90,7 +90,7 @@ sealed class OwnVoiceWindow
         var done = recording.State == OwnVoiceRecording.Phase.Done;
         var stack = new StackPanel();
         stack.Children.Add(Ui.Text(done ? "Your voice is ready" : "Create your voice", 18, Palette.Ink, FontWeights.Bold));
-        stack.Children.Add(Spaced(Ui.Text(done ? "From now on they hear you in your own voice." : "Somewhere quiet, read this aloud at your normal pace. About a minute is right.", 12, Palette.Secondary), 4));
+        stack.Children.Add(Spaced(Ui.Text(done ? (app.Account.Info?.Pro == true ? "From now on they hear you in your own voice." : "Saved for 7 days. Go Pro and they hear you in it on calls.") : "Somewhere quiet, read this aloud at your normal pace. About a minute is right.", 12, Palette.Secondary), 4));
         if (done) stack.Children.Add(Spaced(Ready(), 16));
         else foreach (var e in Record()) stack.Children.Add(Spaced(e, 14));
         stack.Children.Add(Spaced(Footer(done), 16));
@@ -213,7 +213,15 @@ sealed class OwnVoiceWindow
         DockPanel.SetDock(hear, Dock.Right);
         dock.Children.Add(tick);
         dock.Children.Add(hear);
-        var t = Ui.Text("Your voice is chosen for every language.", 13, Palette.Ink);
+        var pro = app.Account.Info?.Pro == true;
+        if (!pro)
+        {
+            var go = Ui.Button("Go Pro", () => _ = app.Buy("pro"), Ui.Kind.Primary, height: 30);
+            go.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(go, Dock.Right);
+            dock.Children.Insert(dock.Children.Count - 1, go);
+        }
+        var t = Ui.Text(pro ? "Your voice is chosen for every language." : "Hear it free. To use it on calls, go Pro.", 13, Palette.Ink);
         t.VerticalAlignment = VerticalAlignment.Center;
         dock.Children.Add(t);
         return Panel(dock);
@@ -306,7 +314,7 @@ sealed class OwnVoiceWindow
     async Task HearIt()
     {
         hearing = true; Render();
-        try { await app.Preview(app.Settings.Theirs); } finally { hearing = false; Render(); }
+        try { await app.HearAccountVoice(app.Settings.Theirs); } finally { hearing = false; Render(); }
     }
 
     // MARK: Pieces

@@ -412,8 +412,8 @@ sealed partial class SettingsWindow : Window
     }
 
     /// Signed in: the six voices, and the user's own voice on Pro once the server has made it. Pro
-    /// can create it (or record again, or delete it); Free gets one line to upgrade, and a saved
-    /// voice from Pro days can still be deleted (the right to erase outlives the plan).
+    /// can create it (or record again, or delete it); Free can make it and hear it, and calls with it
+    /// need Pro; a saved voice can always be deleted (the right to erase outlives the plan).
     FrameworkElement AccountVoiceCard()
     {
         var info = app.Account.Info;
@@ -425,10 +425,18 @@ sealed partial class SettingsWindow : Window
         var name = picked == CloneChoice ? null : ElevenLabsClient.StockName(picked);
         string help;
         FrameworkElement actions;
-        if (!pro)
+        if (!pro && info?.HasClone == true)
         {
-            help = $"They hear you as {name}. Your own clone comes with Pro, €12 a month.";
-            actions = Ui.LinkText("Go Pro", () => _ = app.Buy("pro"), 12);
+            // Made on Free (or kept from Pro): hear it here, calls with it need Pro.
+            help = $"They hear you as {name}. {SnartAccount.KeptCloneLine}";
+            var erase = Ui.LinkText("Delete my voice", DeleteOwnVoice, 12);
+            erase.Foreground = Palette.Secondary;
+            actions = Ui.Row(14, erase, Ui.LinkText("Hear it", () => _ = app.HearAccountVoice(app.Settings.Theirs), 12), Ui.LinkText("Go Pro", () => _ = app.Buy("pro"), 12));
+        }
+        else if (!pro)
+        {
+            help = $"They hear you as {name}. Record your voice and hear it free; calls with it need Pro.";
+            actions = Ui.Row(14, Ui.LinkText("Create your voice", () => OwnVoiceWindow.Open(app), 12), Ui.LinkText("Go Pro", () => _ = app.Buy("pro"), 12));
         }
         else if (clone)
         {
@@ -443,11 +451,7 @@ sealed partial class SettingsWindow : Window
             actions = Ui.LinkText("Create your voice", () => OwnVoiceWindow.Open(app), 12);
         }
         actions.HorizontalAlignment = HorizontalAlignment.Right;
-        var card = Card(null, "Your voice", help, Ui.Stack(6, picker, actions));
-        if (pro || info?.HasClone != true) return card;
-        var erase = Ui.LinkText("Delete my voice", DeleteOwnVoice, 12);
-        erase.Foreground = Palette.Secondary;
-        return Ui.Stack(0, card, Card(null, SnartAccount.KeptCloneLine, null, erase));
+        return Card(null, "Your voice", help, Ui.Stack(6, picker, actions));
     }
 
     /// The Mac's DeleteVoiceView: erased at Snart and ElevenLabs, a stock voice after.

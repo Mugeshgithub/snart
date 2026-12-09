@@ -32,7 +32,7 @@ public sealed class SnartAccount
     public const int LowSeconds = 10 * 60;
 
     public enum Result { Sent, SignedIn, BadEmail, DisposableEmail, TooMany, BadCode, BadDevice, SignedOut, UsedUp, Offline, Failed,
-        Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed, CloneLimit, Busy, ServiceBusy, MeetingOpen, Silent,
+        Created, NeedsPro, NeedsConsent, TooShort, TooBig, CloneFailed, CloneLimit, FreeClonesFull, Busy, ServiceBusy, MeetingOpen, Silent,
         EmptyRecording, CloneBusy, MailFailed }
 
     readonly AIKey key;
@@ -399,7 +399,8 @@ public sealed class SnartAccount
     /// "Cancel Pro?": the server deletes a saved voice 30 days after Pro ends (the privacy policy).
     public const string CancelProText = RenewHint + " Your own voice is kept for 30 days after Pro ends, then deleted. Come back to Pro before then to keep it.";
     /// Free with a voice saved from Pro: not used, and not kept for ever.
-    public const string KeptCloneLine = "Kept 30 days after Pro, then deleted.";
+    /// Free with a voice of their own (made on Free, or kept from Pro): they can hear it, calls need Pro.
+    public const string KeptCloneLine = "Your voice is saved. Calls with it need Pro.";
 
     /// "Renews every month. 30 extra minutes €3." or "Pro until 2 Jan, then Free. It won't renew."
     public static string ProLine(DateTimeOffset? endsAt) => endsAt is { } d
@@ -532,6 +533,7 @@ public sealed class SnartAccount
     static Result CloneRefused(HttpStatusCode status, string body) => (status, ErrorCode(body)) switch
     {
         (_, "needs_pro") or (HttpStatusCode.Forbidden, _) => Result.NeedsPro,
+        (_, "free_clones_full") => Result.FreeClonesFull,
         (_, "needs_consent") => Result.NeedsConsent,
         (_, "bad_request") => Result.EmptyRecording,
         (_, "too_large") or (HttpStatusCode.RequestEntityTooLarge, _) => Result.TooBig,
@@ -593,6 +595,7 @@ public sealed class SnartAccount
         Result.CloneBusy => "Your voice is already being made. Wait a moment, then look again.",
         Result.CloneFailed => "ElevenLabs couldn't make your voice this time. Nothing was charged. Try again.",
         Result.CloneLimit => "That's the most voices for today. Try again tomorrow. Nothing was charged.",
+        Result.FreeClonesFull => "Too many free voices right now. Try again tomorrow, or go Pro. Nothing was charged.",
         Result.Silent => "No sound from the microphone. Check it in Settings › System › Sound.",
         // As the Mac's lines (SnartMeetings.swift, SnartAccountViews.swift).
         Result.Busy => "It's already being deleted. Wait a moment.",
@@ -622,6 +625,21 @@ public sealed class SnartAccount
     public static string? ErrorCode(string body) => Str(Parse(body)?["error"]);
 
     /// The request's status and body; status 0 when the server couldn't be reached.
+    /// The account's own voice saying the server's fixed sentence in `language` (24 kHz mono PCM),
+    /// on any plan: Free hears the voice it made before going Pro. Null when it didn't come.
+    public async Task<byte[]?> OwnVoicePreview(string language, CancellationToken cancel = default)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            using var res = await http.SendAsync(Request(HttpMethod.Post, "api/clone/preview", Json(new JsonObject { ["language"] = language })), timeout.Token);
+            if (res.StatusCode != HttpStatusCode.OK) { Log.Debug($"account: own voice preview HTTP {(int)res.StatusCode}"); return null; }
+            return await res.Content.ReadAsByteArrayAsync(timeout.Token);
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return null; }
+    }
+
     async Task<(HttpStatusCode status, string body)> Send(Func<HttpRequestMessage> make, CancellationToken cancel, bool observe = true, double timeout = 15)
     {
         using var req = make();

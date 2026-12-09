@@ -1110,6 +1110,26 @@ sealed partial class Controller
 
     // MARK: 我自己的声音
 
+    /// The account's own voice (Snart's server) saying its sample line on the speakers, on any plan.
+    public async Task<bool> HearAccountVoice(string language)
+    {
+        previewing?.Stop();
+        var speaker = new DeviceSpeaker(() => Endpoints.Default(Endpoints.Flow.Render));
+        if (!speaker.Ready) return false;
+        previewing = speaker;
+        Changed();
+        try
+        {
+            var pcm = await Account.OwnVoicePreview(language);
+            if (pcm is not { Length: > 0 } || speaker.Stopped) return false;
+            speaker.Begin(24000);
+            speaker.Write(pcm);
+            await speaker.End();
+            return true;
+        }
+        finally { if (previewing == speaker) previewing = null; Changed(); }
+    }
+
     /// The microphone a recording for the user's own voice comes from: the talk key's.
     public Endpoints.Device? OwnVoiceMic() => TalkMic();
 
